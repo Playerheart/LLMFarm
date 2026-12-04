@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ModelSelector: View {
-    
+
     @Binding var models_previews: [Dictionary<String, String>]
     @Binding var model_file_path: String
     @Binding var model_file_url: URL
@@ -16,9 +16,6 @@ struct ModelSelector: View {
 
     @State private var isModelImporting: Bool = false
 
-    // Плейсхолдеры, которые приходят из ChatSettingsView как @State-значения
-    // и одновременно используются в сравнениях (нельзя менять). Но при
-    // отображении в UI показываем локализованный selection_lable.
     private var modelSelectorLabel: String {
         if model_file_path.isEmpty ||
            model_file_path == "Select model" ||
@@ -39,8 +36,8 @@ struct ModelSelector: View {
                 } label: {
                     Label(import_lable, systemImage: "plus.app")
                 }
-                
-                if !edit_chat_dialog{
+
+                if !edit_chat_dialog {
                     Button {
                         Task {
                             toggleSettings = true
@@ -48,17 +45,17 @@ struct ModelSelector: View {
                     } label: {
                         Label(download_lable, systemImage: "icloud.and.arrow.down")
                     }
-                    
                 }
-                    
+
                 Divider()
-                
+
                 Section(avalible_lable) {
                     ForEach(models_previews, id: \.self) { model in
-                        Button(model["file_name"]!){
-//                                            model_file_name = model["file_name"]!
-                            model_file_path = model["file_name"]!
-                            model_title = GetFileNameWithoutExt(fileName:model_file_path)
+                        if let fileName = model["file_name"] {
+                            Button(fileName) {
+                                model_file_path = fileName
+                                model_title = GetFileNameWithoutExt(fileName: model_file_path)
+                            }
                         }
                     }
                 }
@@ -73,20 +70,20 @@ struct ModelSelector: View {
         ) { result in
             do {
                 guard let selectedFile: URL = try result.get().first else { return }
-                //                                model_file.input = selectedFile.lastPathComponent
-//                                model_file_name = selectedFile.lastPathComponent
+                let hasAccess = selectedFile.startAccessingSecurityScopedResource()
+                defer {
+                    if hasAccess {
+                        selectedFile.stopAccessingSecurityScopedResource()
+                    }
+                }
+
+                _ = CopyFileToSandbox(url: selectedFile, dest: "models")
                 model_file_url = selectedFile
-                //                                    saveBookmark(url: selectedFile)
-                //#if os(iOS) || os(watchOS) || os(tvOS)
                 model_file_path = selectedFile.lastPathComponent
-                //#else
-                //                                    model_file_path = selectedFile.path
-                //#endif
-                model_title = GetFileNameWithoutExt(fileName:selectedFile.lastPathComponent)
+                model_title = GetFileNameWithoutExt(fileName: selectedFile.lastPathComponent)
+                models_previews = getFileListByExts(dir: "models", exts: [".gguf", ".bin"]) ?? models_previews
             } catch {
-                // Handle failure.
-                print("Unable to read file contents")
-                print(error.localizedDescription)
+                print("Unable to read file contents: \(error.localizedDescription)")
             }
         }
     }
