@@ -1,7 +1,6 @@
 import SwiftUI
 import Foundation
 
-// MARK: - Глобальный менеджер загрузок (синглтон)
 final class FileDownloadManager: NSObject, ObservableObject {
 
     static let shared = FileDownloadManager()
@@ -16,6 +15,7 @@ final class FileDownloadManager: NSObject, ObservableObject {
     @Published private(set) var progressByKey: [String: Double] = [:]
     @Published private(set) var statusByKey: [String: Status] = [:]
 
+    private let lock = NSLock()
     private var session: URLSession!
     private var downloadTasks: [Int: String] = [:]
     private var destinations: [String: URL] = [:]
@@ -27,28 +27,47 @@ final class FileDownloadManager: NSObject, ObservableObject {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 3600
+        config.waitsForConnectivity = true
         self.session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
     func start(url: URL, destination: URL, key: String, onComplete: ((URL) -> Void)? = nil) {
-        if statusByKey[key] == .downloading { return }
-
-        progressByKey[key] = 0.0
-        statusByKey[key] = .downloading
+        lock.lock()
+        if tasksByKey[key] != nil {
+            lock.unlock()
+            return
+        }
         destinations[key] = destination
         completions[key] = onComplete
 
         let task = session.downloadTask(with: url)
         tasksByKey[key] = task
         downloadTasks[task.taskIdentifier] = key
+        lock.unlock()
+
+        DispatchQueue.main.async {
+            self.progressByKey[key] = 0.0
+            self.statusByKey[key] = .downloading
+        }
         task.resume()
     }
 
     func cancel(key: String) {
-        tasksByKey[key]?.cancel()
-        tasksByKey.removeValue(forKey: key)
-        statusByKey[key] = .idle
-        progressByKey[key] = 0.0
+        lock.lock()
+        let task = tasksByKey.removeValue(forKey: key)
+        destinations.removeValue(forKey: key)
+        completions.removeValue(forKey: key)
+        if let taskId = task?.taskIdentifier {
+            downloadTasks.removeValue(forKey: taskId)
+        }
+        lock.unlock()
+
+        task?.cancel()
+
+        DispatchQueue.main.async {
+            self.statusByKey[key] = .idle
+            self.progressByKey[key] = 0.0
+        }
     }
 
     func status(for key: String) -> Status { statusByKey[key] ?? .idle }
@@ -62,9 +81,11 @@ extension FileDownloadManager: URLSessionDownloadDelegate {
                     didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
-        guard let key = downloadTasks[downloadTask.taskIdentifier] else { return }
-        // HuggingFace отдаёт -1 при редиректе — защита от схлопывания в 100%
-        guard totalBytesExpectedToWrite > 0 else { return }
+        lock.lock()
+        let key = downloadTasks[downloadTask.taskIdentifier]
+        lock.unlock()
+
+        guard let key = key, totalBytesExpectedToWrite > 0 else { return }
         let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
         DispatchQueue.main.async {
             self.progressByKey[key] = min(max(p, 0.0), 1.0)
@@ -74,35 +95,47 @@ extension FileDownloadManager: URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession,
                     downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
-        guard let key = downloadTasks[downloadTask.taskIdentifier] else { return }
-        guard let destination = destinations[key] else { return }
+        lock.lock()
+        let key = downloadTasks[downloadTask.taskIdentifier]
+        let destination = key.flatMap { destinations[$0] }
+        let completion = key.flatMap { completions[$0] }
+        lock.unlock()
 
-        // ЗАЩИТА: файл должен быть достаточно большим, чтобы быть моделью.
-        // 15-байтные ответы — это HTML-страницы ошибок (404, Unauthorized), а не GGUF.
+        guard let key = key, let destination = destination else { return }
+
         let attributes = try? FileManager.default.attributesOfItem(atPath: location.path)
         let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-        let MIN_MODEL_SIZE: Int64 = 1_000_000  // 1 МБ — любой GGUF больше
+        let minModelSize: Int64 = 1_000_000
 
-        if size < MIN_MODEL_SIZE {
-            // Читаем содержимое, чтобы показать его в ошибке
-            let text = (try? String(contentsOf: location, encoding: .utf8)) ?? "<бинарные данные>"
-            let preview = text.prefix(200)
+        if size < minModelSize {
+            let text = (try? String(contentsOf: location, encoding: .utf8)) ?? "<binary data>"
+            let preview = String(text.prefix(200))
+            let errText = String(
+                format: NSLocalizedString("download.error.corrupted", comment: ""),
+                size,
+                preview
+            )
             DispatchQueue.main.async {
-                self.statusByKey[key] = .failed("Файл повреждён (размер \(size) Б). Ответ сервера: \(preview)")
+                self.statusByKey[key] = .failed(errText)
                 self.progressByKey[key] = 0.0
             }
             return
         }
 
         do {
+            let parentDir = destination.deletingLastPathComponent()
+            if !FileManager.default.fileExists(atPath: parentDir.path) {
+                try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
+            }
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.copyItem(at: location, to: destination)
+
             DispatchQueue.main.async {
                 self.progressByKey[key] = 1.0
                 self.statusByKey[key] = .downloaded
-                self.completions[key]?(destination)
+                completion?(destination)
             }
         } catch {
             DispatchQueue.main.async {
@@ -114,7 +147,16 @@ extension FileDownloadManager: URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession,
                     task: URLSessionTask,
                     didCompleteWithError error: Error?) {
-        guard let key = downloadTasks[task.taskIdentifier] else { return }
+        lock.lock()
+        let key = downloadTasks.removeValue(forKey: task.taskIdentifier)
+        if let key = key {
+            tasksByKey.removeValue(forKey: key)
+            destinations.removeValue(forKey: key)
+            completions.removeValue(forKey: key)
+        }
+        lock.unlock()
+
+        guard let key = key else { return }
         if let error = error {
             DispatchQueue.main.async {
                 if (error as NSError).code != NSURLErrorCancelled {
@@ -122,11 +164,9 @@ extension FileDownloadManager: URLSessionDownloadDelegate {
                 }
             }
         }
-        downloadTasks.removeValue(forKey: task.taskIdentifier)
     }
 }
 
-// MARK: - DownloadButton
 struct DownloadButton: View {
 
     @Binding var modelName: String
@@ -136,31 +176,23 @@ struct DownloadButton: View {
 
     @ObservedObject private var manager = FileDownloadManager.shared
 
-    // Alert 1: предупреждение про Qwen3
     @State private var showQwen3Warning: Bool = false
-
-    // Alert 2: предупреждение «не выходить из приложения»
     @State private var showExitWarning: Bool = false
-
-    // Alert 3: показ ошибки загрузки
     @State private var errorMessage: String? = nil
 
     private var fileKey: String { filename }
 
-    // Определяем, является ли модель Qwen3 — по имени файла или по имени модели
     private var isQwen3: Bool {
         let lowerFile = filename.lowercased()
         let lowerName = modelName.lowercased()
         return lowerFile.contains("qwen3") || lowerName.contains("qwen3")
     }
 
-    // Фактический старт загрузки — вызывается после всех подтверждений
     private func startDownload() {
         status = "downloading"
-        print("Downloading model \(modelName) from \(modelUrl)")
         guard let url = URL(string: modelUrl) else {
             status = "download"
-            errorMessage = "Некорректный URL: \(modelUrl)"
+            errorMessage = String(format: NSLocalizedString("download.error.invalidURL", comment: ""), modelUrl)
             return
         }
         let fileURL = getFileURLFormPathStr(dir: "models", filename: filename)
@@ -174,7 +206,6 @@ struct DownloadButton: View {
             switch status {
             case "download":
                 Button(action: {
-                    // Сначала проверяем, Qwen3 ли это
                     if isQwen3 {
                         showQwen3Warning = true
                     } else {
@@ -203,58 +234,51 @@ struct DownloadButton: View {
                 Image(systemName: "checkmark.circle.fill")
 
             default:
-                Text("Unknown status")
+                Text("download.status.unknown")
             }
         }
-        // Alert 1: предупреждение про Qwen3
-        .alert("Qwen3 — экспериментальная поддержка", isPresented: $showQwen3Warning) {
-            Button("Нет", role: .cancel) {
-                // Отказ — ничего не делаем
+        .onAppear {
+            if manager.status(for: fileKey) == .downloading {
+                status = "downloading"
             }
-            Button("Да, продолжить") {
-                // Если согласился — переходим к предупреждению «не выходить»
+        }
+        .alert("download.qwen3.title", isPresented: $showQwen3Warning) {
+            Button("download.qwen3.button.no", role: .cancel) { }
+            Button("download.qwen3.button.continue") {
                 showExitWarning = true
             }
         } message: {
-            Text("Эта модель может пока не работать в этом приложении. Мы над этим работаем! Спасибо.\n\nПродолжить загрузку?")
+            Text("download.qwen3.message")
         }
-        // Alert 2: предупреждение «не выходить из приложения»
-        .alert("Не выходите из приложения", isPresented: $showExitWarning) {
-            Button("Отмена", role: .cancel) {
-                // Отказ — ничего не делаем
-            }
-            Button("Начать загрузку") {
+        .alert("download.exit.title", isPresented: $showExitWarning) {
+            Button("download.exit.button.cancel", role: .cancel) { }
+            Button("download.exit.button.start") {
                 startDownload()
             }
         } message: {
-            Text("Пока модель загружается, не выходите из приложения и не сворачивайте его. При выходе загрузка прервётся и начнётся заново.")
+            Text("download.exit.message")
         }
-        // Alert 3: показ ошибки загрузки
-        .alert("Ошибка загрузки", isPresented: Binding(
+        .alert("download.error.title", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
         )) {
-            Button("OK", role: .cancel) {
+            Button("download.error.button.ok", role: .cancel) {
                 errorMessage = nil
             }
         } message: {
             Text(errorMessage ?? "")
-        }
-        .onDisappear {
-            // Загрузка продолжается в фоне через синглтон — НЕ отменяем
         }
         .onChange(of: manager.status(for: fileKey)) { newStatus in
             switch newStatus {
             case .downloaded:
                 status = "downloaded"
             case .failed(let msg):
-                print("Download failed: \(msg)")
                 errorMessage = msg
                 status = "download"
             case .idle:
                 if status == "downloading" { status = "download" }
             case .downloading:
-                break
+                status = "downloading"
             }
         }
     }
