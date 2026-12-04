@@ -8,6 +8,7 @@ struct ChatSettingsTemplate: Hashable {
     var temp: Float = 0.7
     var top_k: Int32 = 40
     var top_p: Float = 0.95
+    var min_p: Float = 0.05
     var repeat_last_n: Int32 = 64
     var repeat_penalty: Float = 1.1
     var prompt_format: String = "{{prompt}}"
@@ -28,6 +29,8 @@ struct ChatSettingsTemplate: Hashable {
     var tfs_z: Float = 1
     var typical_p: Float = 1
     var skip_tokens: String = ""
+    var kv_cache_type: String = "Q8_0"
+    var auto_chat_template: Bool = false
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(template_name)
