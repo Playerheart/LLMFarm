@@ -1,9 +1,3 @@
-//
-//  ChatViewModel.swift
-//
-//  Created by Artem Savkin
-//
-
 import Foundation
 import SwiftUI
 import SimilaritySearchKit
@@ -138,7 +132,6 @@ final class AIChatModel: ObservableObject {
     public func reload_chat(_ chat_selection: Dictionary<String, String>) {
         self.stop_predict()
         let nextChatName = chat_selection["chat"] ?? "Not selected"
-        // ПУНКТ 3: Если переключились на другой чат — сразу выгружаем старую модель из RAM/Metal
         if self.chat?.chatName != nextChatName {
             self.chat = nil
         }
@@ -165,13 +158,13 @@ final class AIChatModel: ObservableObject {
     }
     
     public func load_model_by_chat_name_prepare(_ chat_name: String, in_text: String, attachment: String? = nil, attachment_type: String? = nil) -> Bool? {
-        guard let chat_config = getChatInfo(chat_name),
+        guard var chat_config = getChatInfo(chat_name),
               let _ = chat_config["model_inference"],
               let model = chat_config["model"] as? String else {
             return nil
         }
         
-        // ПУНКТ 3: Освобождаем предыдущую модель ДО выделения памяти под новую, чтобы избежать Jetsam OOM
+        // Освобождаем предыдущую модель ДО выделения памяти под новую, чтобы избежать Jetsam OOM
         self.chat = nil
         
         self.model_name = model
@@ -192,13 +185,13 @@ final class AIChatModel: ObservableObject {
             return nil
         }
         
-        let model_sample_param = get_model_sample_param_by_config(chat_config)
-        var model_context_param = get_model_context_param_by_config(chat_config)
-        
         // На iOS mlock приводит к аварийному завершению Jetsam
         #if os(iOS)
-        model_context_param.mlock = false
+        chat_config["mlock"] = false as AnyObject
         #endif
+        
+        let model_sample_param = get_model_sample_param_by_config(chat_config)
+        var model_context_param = get_model_context_param_by_config(chat_config)
         
         if let grammar = chat_config["grammar"] as? String, grammar != "<None>", !grammar.isEmpty {
             model_context_param.grammar_path = get_grammar_path_by_name(grammar)
@@ -264,7 +257,6 @@ final class AIChatModel: ObservableObject {
         self.chat?.model?.save_state()
     }
     
-    /// Сброс флагов thinking — вызывается при старте новой генерации и при её завершении
     private func resetThinkingState() {
         self.isThinking = false
         self.answerStarted = false
@@ -321,7 +313,6 @@ final class AIChatModel: ObservableObject {
         
         self.numberOfTokens += 1
         
-        // Уже в фазе ответа — просто дописываем
         if self.answerStarted {
             message.state = .predicting
             message.text += str
@@ -329,10 +320,8 @@ final class AIChatModel: ObservableObject {
             return true
         }
         
-        // Накапливаем токены, пока не поймём, что это
         self.thinkBuffer += str
         
-        // Нашли закрывающий тег — переходим в фазу ответа
         if let range = self.thinkBuffer.range(of: "</think>") {
             self.answerStarted = true
             self.isThinking = false
@@ -344,7 +333,6 @@ final class AIChatModel: ObservableObject {
             return true
         }
         
-        // Открылся блок размышления — показываем спиннер, текст не выводим
         if self.thinkBuffer.contains("<think>") {
             if !self.isThinking {
                 self.isThinking = true
@@ -354,11 +342,9 @@ final class AIChatModel: ObservableObject {
             return true
         }
         
-        // Проверяем, может ли буфер ещё стать <think>
         let couldBeThink = self.thinkBuffer.hasPrefix("<") && "<think>".hasPrefix(self.thinkBuffer)
         
         if !couldBeThink {
-            // Точно не <think> — это обычный ответ (например, Qwen2.5 без thinking)
             self.answerStarted = true
             let flushed = self.thinkBuffer
             self.thinkBuffer = ""
@@ -390,7 +376,6 @@ final class AIChatModel: ObservableObject {
         let elapsed = Double((DispatchTime.now().uptimeNanoseconds - self.start_predicting_time.uptimeNanoseconds)) / 1_000_000_000
         self.total_sec = max(elapsed, 0.001)
         if self.chat_name == self.chat?.chatName, self.chat?.flagExit != true {
-            // Если остались символы в thinkBuffer (например, без закрывающего </think>), сбрасываем их
             if !self.answerStarted && !self.thinkBuffer.isEmpty && !self.isThinking {
                 message.text += self.thinkBuffer
             }
@@ -487,7 +472,6 @@ final class AIChatModel: ObservableObject {
         self.chat?.chatName = self.chat_name
         self.chat?.flagExit = false
         
-        // Сброс состояния thinking перед новой генерацией
         self.resetThinkingState()
         self.lastUIUpdateTime = 0
         
