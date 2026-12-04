@@ -1,23 +1,19 @@
+//
+//  AIChatModel.swift
+//  LLMFarm
+//
+
 import Foundation
 import SwiftUI
 import SimilaritySearchKit
 import SimilaritySearchKitDistilbert
 import SimilaritySearchKitMiniLMAll
 import SimilaritySearchKitMiniLMMultiQA
-import os
 import llmfarm_core
-
-private extension Duration {
-    var seconds: Double {
-        Double(components.seconds) + Double(components.attoseconds) / 1.0e18
-    }
-}
-
-var AIChatModel_obj_ptr: UnsafeMutableRawPointer? = nil
 
 @MainActor
 final class AIChatModel: ObservableObject {
-    
+
     enum State {
         case none
         case loading
@@ -25,7 +21,7 @@ final class AIChatModel: ObservableObject {
         case ragSearch
         case completed
     }
-    
+
     public var chat: AI?
     public var modelURL: String = ""
     public var numberOfTokens = 0
@@ -35,12 +31,13 @@ final class AIChatModel: ObservableObject {
     public var model_name = ""
     public var chat_name = ""
     public var start_predicting_time = DispatchTime.now()
-    public var first_predicted_token_time = DispatchTime.now()
     public var tok_sec: Double = 0.0
     public var ragIndexLoaded: Bool = false
+
     private var state_dump_path: String = ""
     private var title_backup = ""
     private var messages_lock = NSLock()
+
     public var ragUrl: URL
     private var ragTop: Int = 3
     private var chunkSize: Int = 256
@@ -48,16 +45,14 @@ final class AIChatModel: ObservableObject {
     private var currentModel: EmbeddingModelType = .minilmMultiQA
     private var comparisonAlgorithm: SimilarityMetricType = .dotproduct
     private var chunkMethod: TextSplitterType = .recursive
-    
-    // MARK: - Thinking detection (для Qwen3, DeepSeek-R1 и подобных моделей)
+
     @Published var isThinking: Bool = false
     private var answerStarted: Bool = false
     private var thinkBuffer: String = ""
-    
-    // MARK: - Троттлинг обновления UI при стриминге (снижает нагрузку на CPU/GPU)
+
     private var lastUIUpdateTime: UInt64 = 0
-    private let uiUpdateIntervalNs: UInt64 = 40_000_000 // ~25 FPS
-    
+    private let uiUpdateIntervalNs: UInt64 = 40_000_000
+
     @Published var predicting = false
     @Published var AI_typing = 0
     @Published var state: State = .none
@@ -68,12 +63,12 @@ final class AIChatModel: ObservableObject {
     @Published var cur_t_name: String = ""
     @Published var cur_eval_token_num: Int = 0
     @Published var query_tokens_count: Int = 0
-    
+
     public init() {
         let ragDir = GetRagDirRelPath(chat_name: self.chat_name)
         ragUrl = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent(ragDir) ?? URL(fileURLWithPath: "")
     }
-    
+
     public func ResetRAGUrl() {
         let ragDir = GetRagDirRelPath(chat_name: self.chat_name)
         ragUrl = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent(ragDir) ?? URL(fileURLWithPath: "")
@@ -85,10 +80,10 @@ final class AIChatModel: ObservableObject {
         }
         return true
     }
-    
+
     private func eval_callback(_ t: Int) -> Bool {
-        DispatchQueue.main.async {
-            if t == 0 {
+        if t == 0 {
+            DispatchQueue.main.async {
                 self.cur_eval_token_num += 1
             }
         }
@@ -115,14 +110,14 @@ final class AIChatModel: ObservableObject {
             await self.Send(message: in_text, append_user_message: false, system_prompt: system_prompt, attachment: attachment, attachment_type: attachment_type)
         }
     }
-    
+
     public func hard_reload_chat() {
         self.stop_predict()
         self.remove_dump_state()
         self.chat?.model?.contextParams.save_load_state = false
         self.chat = nil
     }
-    
+
     public func remove_dump_state() {
         if !self.state_dump_path.isEmpty && FileManager.default.fileExists(atPath: self.state_dump_path) {
             try? FileManager.default.removeItem(atPath: self.state_dump_path)
@@ -151,31 +146,12 @@ final class AIChatModel: ObservableObject {
         self.AI_typing = -Int.random(in: 0..<100000)
     }
 
-    private func applyExtendedLlamaParams(_ chat_config: Dictionary<String, AnyObject>,
-                                          sampleParams: inout ModelSampleParams,
-                                          contextParams: inout ModelAndContextParams) {
+    private func applyMinP(_ chat_config: Dictionary<String, AnyObject>,
+                           sampleParams: inout ModelSampleParams) {
         if let minPVal = chat_config["min_p"] as? Double {
             sampleParams.min_p = Float(minPVal)
         } else if let minPFloat = chat_config["min_p"] as? Float {
             sampleParams.min_p = minPFloat
-        }
-
-        if let kvType = chat_config["kv_cache_type"] as? String {
-            switch kvType.uppercased() {
-            case "Q8_0":
-                contextParams.type_k = 8
-                contextParams.type_v = 8
-            case "Q4_0":
-                contextParams.type_k = 2
-                contextParams.type_v = 2
-            default:
-                contextParams.type_k = 1
-                contextParams.type_v = 1
-            }
-        }
-
-        if let autoTemplate = chat_config["auto_chat_template"] as? Bool, autoTemplate {
-            contextParams.use_model_chat_template = true
         }
     }
 
@@ -185,29 +161,27 @@ final class AIChatModel: ObservableObject {
         chat_config["mlock"] = false as AnyObject
         #endif
         var sampleParams = get_model_sample_param_by_config(chat_config)
-        var contextParams = get_model_context_param_by_config(chat_config)
-        applyExtendedLlamaParams(chat_config, sampleParams: &sampleParams, contextParams: &contextParams)
+        let contextParams = get_model_context_param_by_config(chat_config)
+        applyMinP(chat_config, sampleParams: &sampleParams)
         self.chat?.model?.contextParams = contextParams
         self.chat?.model?.sampleParams = sampleParams
     }
-    
+
     public func load_model_by_chat_name_prepare(_ chat_name: String, in_text: String, attachment: String? = nil, attachment_type: String? = nil) -> Bool? {
         guard var chat_config = getChatInfo(chat_name),
-              let _ = chat_config["model_inference"],
+              chat_config["model_inference"] != nil,
               let model = chat_config["model"] as? String else {
             return nil
         }
-        
-        // Освобождаем предыдущую модель ДО выделения памяти под новую, чтобы избежать Jetsam OOM
+
         self.chat = nil
-        
         self.model_name = model
+
         guard let m_url = get_path_by_short_name(self.model_name) else {
             return nil
         }
         self.modelURL = m_url
-        
-        // Проверяем доступную RAM на iOS с учётом Increased Memory Limit
+
         let modelSizeBytes = fileSize(fromPath: m_url) ?? 0
         let kvType = (chat_config["kv_cache_type"] as? String ?? "Q8_0").uppercased()
         let overheadMB: UInt64 = kvType == "F16" ? 512 : (kvType == "Q4_0" ? 192 : 256)
@@ -216,20 +190,19 @@ final class AIChatModel: ObservableObject {
             let needMB = Int(modelSizeBytes / (1024 * 1024))
             self.finish_load(
                 append_err_msg: true,
-                msg_text: "Недостаточно оперативной памяти iOS: доступно \(availMB) МБ, модель требует ~\(needMB) МБ. Попробуйте квантование KV-кэша Q8_0 / Q4_0 или модель меньшего размера."
+                msg_text: "Недостаточно оперативной памяти iOS: доступно \(availMB) МБ, модель требует ~\(needMB) МБ."
             )
             return nil
         }
-        
-        // На iOS mlock приводит к аварийному завершению Jetsam
+
         #if os(iOS)
         chat_config["mlock"] = false as AnyObject
         #endif
-        
+
         var model_sample_param = get_model_sample_param_by_config(chat_config)
         var model_context_param = get_model_context_param_by_config(chat_config)
-        applyExtendedLlamaParams(chat_config, sampleParams: &model_sample_param, contextParams: &model_context_param)
-        
+        applyMinP(chat_config, sampleParams: &model_sample_param)
+
         if let grammar = chat_config["grammar"] as? String, grammar != "<None>", !grammar.isEmpty {
             model_context_param.grammar_path = get_grammar_path_by_name(grammar)
         }
@@ -240,41 +213,36 @@ final class AIChatModel: ObservableObject {
         self.currentModel = getCurrentModelFromStr(chat_config["current_model"] as? String ?? "")
         self.comparisonAlgorithm = getComparisonAlgorithmFromStr(chat_config["comparison_algorithm"] as? String ?? "")
         self.chunkMethod = getChunkMethodFromStr(chat_config["chunk_method"] as? String ?? "")
-        
-        AIChatModel_obj_ptr = nil
+
         self.chat = AI(_modelPath: modelURL, _chatName: chat_name)
-        guard let chat = self.chat else {
-            return nil
-        }
+        guard let chat = self.chat else { return nil }
         chat.initModel(model_context_param.model_inference, contextParams: model_context_param)
-        guard let chatModel = chat.model else {
-            return nil
-        }
+        guard let chatModel = chat.model else { return nil }
         chatModel.sampleParams = model_sample_param
         chatModel.contextParams = model_context_param
-        
+
         return true
     }
 
     public func load_model_by_chat_name(_ chat_name: String, in_text: String, attachment: String? = nil, attachment_type: String? = nil) -> Bool? {
         self.model_loading = true
-        
+
         if self.chat?.model?.contextParams.save_load_state == true {
             self.chat?.model?.contextParams.state_dump_path = get_state_path_by_chat_name(chat_name) ?? ""
         }
-        
+
         self.chat?.model?.modelLoadProgressCallback = { progress in
-            return self.model_load_progress_callback(progress)
+            self.model_load_progress_callback(progress)
         }
         self.chat?.model?.modelLoadCompleteCallback = { load_result in
             self.chat?.model?.evalCallback = self.eval_callback
             self.after_model_load(load_result, in_text: in_text, attachment: attachment, attachment_type: attachment_type)
         }
         self.chat?.loadModel()
-            
+
         return true
     }
-    
+
     private func update_last_message(_ message: inout Message, force: Bool = false) {
         let now = DispatchTime.now().uptimeNanoseconds
         if !force && (now - lastUIUpdateTime) < uiUpdateIntervalNs {
@@ -293,13 +261,13 @@ final class AIChatModel: ObservableObject {
         save_chat_history(self.messages, self.chat_name + ".json")
         self.chat?.model?.save_state()
     }
-    
+
     private func resetThinkingState() {
         self.isThinking = false
         self.answerStarted = false
         self.thinkBuffer = ""
     }
-    
+
     public func stop_predict(is_error: Bool = false) {
         self.chat?.flagExit = true
         let elapsed = Double((DispatchTime.now().uptimeNanoseconds - self.start_predicting_time.uptimeNanoseconds)) / 1_000_000_000
@@ -326,7 +294,7 @@ final class AIChatModel: ObservableObject {
             self.chat = nil
         }
     }
-    
+
     public func check_stop_words(_ token: String, _ message_text: inout String) -> Bool {
         for stop_word in self.chat?.model?.contextParams.reverse_prompt ?? [] {
             if token == stop_word || message_text.hasSuffix(stop_word) {
@@ -338,7 +306,7 @@ final class AIChatModel: ObservableObject {
         }
         return true
     }
-    
+
     public func process_predicted_str(_ str: String, _ time: Double, _ message: inout Message) -> Bool {
         let check = check_stop_words(str, &message.text)
         if !check {
@@ -347,18 +315,18 @@ final class AIChatModel: ObservableObject {
         if !check || self.chat?.flagExit == true || self.chat_name != self.chat?.chatName {
             return false
         }
-        
+
         self.numberOfTokens += 1
-        
+
         if self.answerStarted {
             message.state = .predicting
             message.text += str
             update_last_message(&message)
             return true
         }
-        
+
         self.thinkBuffer += str
-        
+
         if let range = self.thinkBuffer.range(of: "</think>") {
             self.answerStarted = true
             self.isThinking = false
@@ -369,7 +337,7 @@ final class AIChatModel: ObservableObject {
             update_last_message(&message, force: true)
             return true
         }
-        
+
         if self.thinkBuffer.contains("<think>") {
             if !self.isThinking {
                 self.isThinking = true
@@ -378,9 +346,9 @@ final class AIChatModel: ObservableObject {
             message.text = ""
             return true
         }
-        
+
         let couldBeThink = self.thinkBuffer.hasPrefix("<") && "<think>".hasPrefix(self.thinkBuffer)
-        
+
         if !couldBeThink {
             self.answerStarted = true
             let flushed = self.thinkBuffer
@@ -390,17 +358,17 @@ final class AIChatModel: ObservableObject {
             update_last_message(&message, force: true)
             return true
         }
-        
+
         message.state = .predicting
         return true
     }
-    
+
     public func finish_load(append_err_msg: Bool = false, msg_text: String = "") {
         if append_err_msg {
             self.messages.append(Message(sender: .system, state: .error, text: msg_text, tok_sec: 0))
             self.stop_predict(is_error: true)
         }
-        self.state = .completed        
+        self.state = .completed
         if !self.title_backup.isEmpty {
             self.Title = self.title_backup
         }
@@ -435,12 +403,8 @@ final class AIChatModel: ObservableObject {
         await loadExistingIndex(url: ragURL, name: "RAG_index")
         ragIndexLoaded = true
     }
-    
-    public func RegenerateLstMessage() {
-        // self.messages.removeLast()
-    }
-    
-    public func GenerateRagLLMQuery(_ inputText: String, _ searchResultsCount: Int, _ ragURL: URL, message in_text: String, append_user_message: Bool = true, system_prompt: String? = nil, attachment: String? = nil, attachment_type: String? = nil) {
+
+    public func GenerateRagLLMQuery(_ inputText: String, _ searchResultsCount: Int, _ ragURL: URL, system_prompt: String? = nil, attachment: String? = nil, attachment_type: String? = nil) {
         Task {
             if !self.ragIndexLoaded {
                 await self.LoadRAGIndex(ragURL: ragURL)
@@ -461,57 +425,48 @@ final class AIChatModel: ObservableObject {
         }
     }
 
-    public func SetSendMsgTokensCount(_ count: Int) {
-        // Implementation here
-    }
-    
-    public func SetGeneratedMsgTokensCount(_ count: Int) {
-        // Implementation here
-    }
-    
     public func Send(message in_text: String, append_user_message: Bool = true, system_prompt: String? = nil, attachment: String? = nil, attachment_type: String? = nil, useRag: Bool = false) async {
         self.AI_typing += 1
-        
+
         if append_user_message {
             let requestMessage = Message(sender: .user, state: .typed, text: in_text, tok_sec: 0, attachment: attachment, attachment_type: attachment_type)
             self.messages.append(requestMessage)
         }
-        
+
         if self.chat == nil {
-            guard let _ = load_model_by_chat_name_prepare(chat_name, in_text: in_text, attachment: attachment, attachment_type: attachment_type) else {
+            guard load_model_by_chat_name_prepare(chat_name, in_text: in_text, attachment: attachment, attachment_type: attachment_type) != nil else {
                 return
             }
         }
-        
+
         if useRag {
             self.state = .ragIndexLoading
-            self.GenerateRagLLMQuery(in_text, self.ragTop, self.ragUrl, message: in_text, append_user_message: append_user_message, system_prompt: system_prompt, attachment: attachment, attachment_type: attachment_type)
+            self.GenerateRagLLMQuery(in_text, self.ragTop, self.ragUrl, system_prompt: system_prompt, attachment: attachment, attachment_type: attachment_type)
             return
         }
-        
+
         if self.chat?.model?.context == nil {
             self.state = .loading
             title_backup = Title
             Title = "loading..."
-            let res = self.load_model_by_chat_name(self.chat_name, in_text: in_text, attachment: attachment, attachment_type: attachment_type)
-            if res == nil {
+            if self.load_model_by_chat_name(self.chat_name, in_text: in_text, attachment: attachment, attachment_type: attachment_type) == nil {
                 finish_load(append_err_msg: true, msg_text: "Model load error")
             }
             return
         }
-        
+
         if attachment != nil, attachment_type == "rag" {
             let requestMessage = Message(sender: .user_rag, state: .typed, text: in_text, tok_sec: 0, attachment: attachment, attachment_type: attachment_type)
             self.messages.append(requestMessage)
         }
-        
+
         self.state = .completed
         self.chat?.chatName = self.chat_name
         self.chat?.flagExit = false
-        
+
         self.resetThinkingState()
         self.lastUIUpdateTime = 0
-        
+
         var message = Message(sender: .system, text: "", tok_sec: 0)
         self.messages.append(message)
         self.numberOfTokens = 0
@@ -522,9 +477,7 @@ final class AIChatModel: ObservableObject {
         self.start_predicting_time = DispatchTime.now()
         self.chat?.conversation(in_text, { str, time in
             _ = self.process_predicted_str(str, time, &message)
-        }, { key, value in
-            // Handle key-value pairs if needed
-        }, { final_str in
+        }, { _, _ in }, { final_str in
             self.finish_completion(final_str, &message)
         }, system_prompt: system_prompt, img_path: img_real_path)
     }
