@@ -57,6 +57,7 @@ func parse_model_setting_template(template_path: String) -> ChatSettingsTemplate
         if let val = jsonResult_dict["temp"] as? Double { tmp_template.temp = Float(val) }
         if let val = jsonResult_dict["top_k"] as? Int32 { tmp_template.top_k = val }
         if let val = jsonResult_dict["top_p"] as? Double { tmp_template.top_p = Float(val) }
+        if let val = jsonResult_dict["min_p"] as? Double { tmp_template.min_p = Float(val) }
         if let val = jsonResult_dict["repeat_penalty"] as? Double { tmp_template.repeat_penalty = Float(val) }
         if let val = jsonResult_dict["repeat_last_n"] as? Int32 { tmp_template.repeat_last_n = val }
         if let val = jsonResult_dict["mirostat"] as? Int32 { tmp_template.mirostat = val }
@@ -77,6 +78,8 @@ func parse_model_setting_template(template_path: String) -> ChatSettingsTemplate
         }
         if let val = jsonResult_dict["mmap"] as? Bool { tmp_template.mmap = val }
         if let val = jsonResult_dict["flash_attn"] as? Bool { tmp_template.flash_attn = val }
+        if let val = jsonResult_dict["kv_cache_type"] as? String { tmp_template.kv_cache_type = val }
+        if let val = jsonResult_dict["auto_chat_template"] as? Bool { tmp_template.auto_chat_template = val }
     } catch {
         print(error)
     }
