@@ -151,10 +151,44 @@ final class AIChatModel: ObservableObject {
         self.AI_typing = -Int.random(in: 0..<100000)
     }
 
+    private func applyExtendedLlamaParams(_ chat_config: Dictionary<String, AnyObject>,
+                                          sampleParams: inout ModelSampleParams,
+                                          contextParams: inout ModelAndContextParams) {
+        if let minPVal = chat_config["min_p"] as? Double {
+            sampleParams.min_p = Float(minPVal)
+        } else if let minPFloat = chat_config["min_p"] as? Float {
+            sampleParams.min_p = minPFloat
+        }
+
+        if let kvType = chat_config["kv_cache_type"] as? String {
+            switch kvType.uppercased() {
+            case "Q8_0":
+                contextParams.type_k = 8
+                contextParams.type_v = 8
+            case "Q4_0":
+                contextParams.type_k = 2
+                contextParams.type_v = 2
+            default:
+                contextParams.type_k = 1
+                contextParams.type_v = 1
+            }
+        }
+
+        if let autoTemplate = chat_config["auto_chat_template"] as? Bool, autoTemplate {
+            contextParams.use_model_chat_template = true
+        }
+    }
+
     public func update_chat_params() {
-        guard let chat_config = getChatInfo(self.chat?.chatName ?? "") else { return }
-        self.chat?.model?.contextParams = get_model_context_param_by_config(chat_config)
-        self.chat?.model?.sampleParams = get_model_sample_param_by_config(chat_config)
+        guard var chat_config = getChatInfo(self.chat?.chatName ?? "") else { return }
+        #if os(iOS)
+        chat_config["mlock"] = false as AnyObject
+        #endif
+        var sampleParams = get_model_sample_param_by_config(chat_config)
+        var contextParams = get_model_context_param_by_config(chat_config)
+        applyExtendedLlamaParams(chat_config, sampleParams: &sampleParams, contextParams: &contextParams)
+        self.chat?.model?.contextParams = contextParams
+        self.chat?.model?.sampleParams = sampleParams
     }
     
     public func load_model_by_chat_name_prepare(_ chat_name: String, in_text: String, attachment: String? = nil, attachment_type: String? = nil) -> Bool? {
@@ -175,12 +209,14 @@ final class AIChatModel: ObservableObject {
         
         // Проверяем доступную RAM на iOS с учётом Increased Memory Limit
         let modelSizeBytes = fileSize(fromPath: m_url) ?? 0
-        if modelSizeBytes > 0 && !MemoryMonitor.canSafelyLoadModel(fileSizeBytes: modelSizeBytes, contextOverheadBytes: 384 * 1024 * 1024) {
+        let kvType = (chat_config["kv_cache_type"] as? String ?? "Q8_0").uppercased()
+        let overheadMB: UInt64 = kvType == "F16" ? 512 : (kvType == "Q4_0" ? 192 : 256)
+        if modelSizeBytes > 0 && !MemoryMonitor.canSafelyLoadModel(fileSizeBytes: modelSizeBytes, contextOverheadBytes: overheadMB * 1024 * 1024) {
             let availMB = MemoryMonitor.availableMemoryMB()
             let needMB = Int(modelSizeBytes / (1024 * 1024))
             self.finish_load(
                 append_err_msg: true,
-                msg_text: "Недостаточно оперативной памяти iOS: доступно \(availMB) МБ, модель требует ~\(needMB) МБ. Попробуйте модель меньшего размера или квантования."
+                msg_text: "Недостаточно оперативной памяти iOS: доступно \(availMB) МБ, модель требует ~\(needMB) МБ. Попробуйте квантование KV-кэша Q8_0 / Q4_0 или модель меньшего размера."
             )
             return nil
         }
@@ -190,8 +226,9 @@ final class AIChatModel: ObservableObject {
         chat_config["mlock"] = false as AnyObject
         #endif
         
-        let model_sample_param = get_model_sample_param_by_config(chat_config)
+        var model_sample_param = get_model_sample_param_by_config(chat_config)
         var model_context_param = get_model_context_param_by_config(chat_config)
+        applyExtendedLlamaParams(chat_config, sampleParams: &model_sample_param, contextParams: &model_context_param)
         
         if let grammar = chat_config["grammar"] as? String, grammar != "<None>", !grammar.isEmpty {
             model_context_param.grammar_path = get_grammar_path_by_name(grammar)
