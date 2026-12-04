@@ -1,16 +1,8 @@
-//
-//  RAG.swift
-//  RagTestIOS
-//
-//  Created by guinmoon on 19.10.2024.
-//
-
 import Foundation
 import SimilaritySearchKit
 import SimilaritySearchKitDistilbert
 import SimilaritySearchKitMiniLMAll
 import SimilaritySearchKitMiniLMMultiQA
-
 
 private var currentModel: EmbeddingModelType = .distilbert
 private var comparisonAlgorithm: SimilarityMetricType = .dotproduct
@@ -51,8 +43,6 @@ private var currentSplitter: any TextSplitterProtocol = TokenSplitter(withTokeni
 
 private var similarityIndex: SimilarityIndex?
 
-
-
 public func updateIndexComponents(currentModel: EmbeddingModelType,
                                    comparisonAlgorithm: SimilarityMetricType,
                                    chunkMethod: TextSplitterType) {
@@ -67,7 +57,6 @@ public func updateIndexComponents(currentModel: EmbeddingModelType,
         embeddingModel = MultiQAMiniLMEmbeddings()
         currentTokenizer = BertTokenizer()
     case .native:
-//        embeddingModel = NativeContextualEmbeddings()
         embeddingModel = DistilbertEmbeddings()
         currentTokenizer = NativeTokenizer()
     }
@@ -94,24 +83,22 @@ public func updateIndexComponents(currentModel: EmbeddingModelType,
 private func fetchFolderContents(url: URL) async {
     isLoading = true
     progressStage = "Scanning"
-    progressTotal = Double(filePickerURLs.count)
+    progressTotal = Double(max(filePickerURLs.count, 1))
     progressCurrent = 0
     var folderContentsToShow: [DiskItem] = []
     let elapsedTime = await clock.measure {
-//        for url in filePickerURLs {
-            progressCurrent += 1
-            let isDirectory = Files.isDirectory(url: url)
-            if isDirectory {
-                folderItem = await files.scanDirectory(url: url)
-                if let folder = folderItem {
-                    folderContentsToShow.append(folder)
-                }
-            } else {
-                if let childItem = await files.scanFile(url: url) {
-                    folderContentsToShow.append(childItem)
-                }
+        progressCurrent += 1
+        let isDirectory = Files.isDirectory(url: url)
+        if isDirectory {
+            folderItem = await files.scanDirectory(url: url)
+            if let folder = folderItem {
+                folderContentsToShow.append(folder)
             }
-//        }
+        } else {
+            if let childItem = await files.scanFile(url: url) {
+                folderContentsToShow.append(childItem)
+            }
+        }
     }
     folderScanTime = elapsedTime
     folderContents = folderContentsToShow.sorted(by: { item1, item2 in
@@ -121,7 +108,6 @@ private func fetchFolderContents(url: URL) async {
 }
 
 func getTokenLength(_ text: String) -> Int {
-    // Arbitrary code to get the token length of the given text
     return BertTokenizer().tokenize(text: text).count
 }
 
@@ -134,7 +120,6 @@ private func splitTextFromFiles(chunkSize: Int, chunkOverlap: Int) async {
         guard let folderContents = folderContents else { return }
         let fileInfoArray: [Files.FileTextContents] = Files.extractText(fromDiskItems: folderContents)
 
-        // Create an empty array to store the chunked FileTextContents objects
         var chunkedFileInfoArray: [Files.FileTextContents] = []
         var chunkTextArray: [String] = []
         var chunkTokensArray: [[String]] = []
@@ -146,7 +131,6 @@ private func splitTextFromFiles(chunkSize: Int, chunkOverlap: Int) async {
             progressCurrent += 1
             let (chunks, tokens) = currentSplitter.split(text: fileInfo.text, chunkSize: chunkSize, overlapSize: chunkOverlap)
             for (idx, chunk) in chunks.enumerated() {
-                // needs a fixed UUID every time
                 let uuid = UUID()
                 let newFileInfo = Files.FileTextContents(id: uuid, text: chunk, fileUrl: fileInfo.fileUrl)
                 chunkedFileInfoArray.append(newFileInfo)
@@ -157,7 +141,6 @@ private func splitTextFromFiles(chunkSize: Int, chunkOverlap: Int) async {
             }
         }
 
-        // Calculate the total number of characters and tokens
         var totalCharacters = 0
         var totalTokens = 0
         for chunk in chunkTextArray {
@@ -167,19 +150,8 @@ private func splitTextFromFiles(chunkSize: Int, chunkOverlap: Int) async {
             totalTokens += tokens.count
         }
 
-        // Calculate the average chunk text length
-        let averageChunkTextLength = Double(totalCharacters) / Double(chunkTextArray.count)
-        let averageChunkTokenLength = Double(totalTokens) / Double(chunkTokensArray.count)
-        print("Average chunk character length: \(averageChunkTextLength)")
-        print("Average chunk token length: \(averageChunkTokenLength)")
-
-        print("Total characters: \(totalCharacters)")
-        print("Total tokens: \(totalTokens)")
-
         folderCharactersCount = totalCharacters
         folderTokensCount = totalTokens
-
-        print("Split \(fileInfoArray.count) files into \(chunkTextArray.count) chunks")
 
         folderTextIds = chunkTextIds.map { $0.uuidString }
         folderTextChunks = chunkTextArray
@@ -187,20 +159,18 @@ private func splitTextFromFiles(chunkSize: Int, chunkOverlap: Int) async {
     }
 
     textSplitTime = elapsedTime
-
     isLoading = false
 }
 
 private func generateIndexFromChunks() async {
     guard let folderTextIds = folderTextIds,
-        let folderTextChunks = folderTextChunks,
-        let folderTextMetadata = folderTextMetadata else { return }
+          let folderTextChunks = folderTextChunks,
+          let folderTextMetadata = folderTextMetadata else { return }
 
     isLoading = true
     progressStage = "Vectorizing"
     progressCurrent = 0.0
     progressTotal = Double(folderTextChunks.count)
-    // Loads the model, can be done ahead of time
     let elapsedTime = await clock.measure {
         let index = await SimilarityIndex(model: embeddingModel, metric: distanceMetric)
 
@@ -208,99 +178,91 @@ private func generateIndexFromChunks() async {
             progressCurrent += 1
         }
 
-        print("Built index with \(index.indexItems.count) items")
-
         similarityIndex = index
     }
 
     embeddingElapsedTime = elapsedTime
-
     isLoading = false
 }
 
-public func removeFileFromIndex(fileName: String?, ragURL: URL?, onlyCheck: Bool = false) async -> Bool{
-    if fileName == nil || ragURL == nil
-    {
+public func removeFileFromIndex(fileName: String?, ragURL: URL?, onlyCheck: Bool = false) async -> Bool {
+    guard let fName = fileName, let ragURL = ragURL else {
         print("empty url")
         return false
     }
-    let fName = fileName
-    await loadExistingIndex(url: ragURL!, name: "RAG_index")
+    await loadExistingIndex(url: ragURL, name: "RAG_index")
 
-    if similarityIndex == nil {
+    guard let currentIndex = similarityIndex else {
         print("index load error")
         return false
     }
-    var iterator = similarityIndex!.indexItems.makeIterator()
+    var iterator = currentIndex.indexItems.makeIterator()
     
     var exist = false
-    // `next()` will return the next element, or `nil` if
-    //  it has reached the end sequence.
     var removedCount = 0
     while let element = iterator.next() {
         if element.metadata["source"] == fName {
             exist = true
-            if (onlyCheck){
+            if onlyCheck {
                 return exist
             }
             similarityIndex?.removeItem(id: element.id)
-            removedCount+=1
+            removedCount += 1
         }
     }
-    saveIndex(url: ragURL!, name: "RAG_index")
+    saveIndex(url: ragURL, name: "RAG_index")
     print("Removed \(removedCount) elements from index.")
     return exist
 }
 
-
 public func addFileToIndex(fileURL: URL?, ragURL: URL?,
-                            currentModel: EmbeddingModelType,
-                            comparisonAlgorithm: SimilarityMetricType,
-                            chunkMethod: TextSplitterType) async {
+                           currentModel: EmbeddingModelType,
+                           comparisonAlgorithm: SimilarityMetricType,
+                           chunkMethod: TextSplitterType,
+                           customChunkSize: Int? = nil,
+                           customChunkOverlap: Int? = nil) async {
 
-    if fileURL == nil || ragURL == nil
-    {
+    guard let fileURL = fileURL, let ragURL = ragURL else {
         print("empty url")
         return
     }
-    let fileName = fileURL?.lastPathComponent
-    let fileExist  = await removeFileFromIndex(fileName:   fileName, ragURL: ragURL, onlyCheck: true)
-    if (fileExist)
-    {
+    let effectiveChunkSize = customChunkSize ?? chunkSize
+    let effectiveChunkOverlap = customChunkOverlap ?? chunkOverlap
+
+    let fileName = fileURL.lastPathComponent
+    let fileExist = await removeFileFromIndex(fileName: fileName, ragURL: ragURL, onlyCheck: true)
+    if fileExist {
         print("file exist")
-        return 
+        return
     }
     isLoading = true
-    await fetchFolderContents(url: fileURL!)
-    await splitTextFromFiles(chunkSize: chunkSize, chunkOverlap: chunkOverlap)
-    updateIndexComponents(currentModel:currentModel,comparisonAlgorithm:comparisonAlgorithm,chunkMethod:chunkMethod)
-    await loadExistingIndex(url: ragURL!, name: "RAG_index")
+    await fetchFolderContents(url: fileURL)
+    await splitTextFromFiles(chunkSize: effectiveChunkSize, chunkOverlap: effectiveChunkOverlap)
+    updateIndexComponents(currentModel: currentModel, comparisonAlgorithm: comparisonAlgorithm, chunkMethod: chunkMethod)
+    await loadExistingIndex(url: ragURL, name: "RAG_index")
 
     if similarityIndex == nil {
         print("index load error, rebuild")
-        await BuildNewIndex(searchUrl: ragURL!.appendingPathComponent("docs"),
-                            chunkSize: chunkSize,
-                            chunkOverlap: chunkOverlap)        
-        if similarityIndex == nil {                    
-            print("index rebuild error")
-            return
+        await BuildNewIndex(searchUrl: ragURL.appendingPathComponent("docs"),
+                            chunkSize: effectiveChunkSize,
+                            chunkOverlap: effectiveChunkOverlap)
+        if similarityIndex == nil {
+            similarityIndex = await SimilarityIndex(model: embeddingModel, metric: distanceMetric)
         }
     }
 
-
     guard let folderTextIds = folderTextIds,
-        let folderTextChunks = folderTextChunks,
-        let folderTextMetadata = folderTextMetadata else { return }
+          let folderTextChunks = folderTextChunks,
+          let folderTextMetadata = folderTextMetadata,
+          let index = similarityIndex else {
+        isLoading = false
+        return
+    }
     
     progressStage = "Vectorizing"
     progressCurrent = 0.0
     progressTotal = Double(folderTextChunks.count)
-    // Loads the model, can be done ahead of time
     let elapsedTime = await clock.measure {
-        // let index = await SimilarityIndex(model: embeddingModel, metric: distanceMetric)
-        let index = similarityIndex!
-//        index.sample(<#T##count: Int##Int#>)
-        
         await index.addItems(ids: folderTextIds, texts: folderTextChunks, metadata: folderTextMetadata) { _ in
             progressCurrent += 1
         }
@@ -308,24 +270,22 @@ public func addFileToIndex(fileURL: URL?, ragURL: URL?,
         print("Built index with \(index.indexItems.count) items")
 
         similarityIndex = index
-        saveIndex(url: ragURL!, name: "RAG_index")
+        saveIndex(url: ragURL, name: "RAG_index")
     }
 
     embeddingElapsedTime = elapsedTime
-
     isLoading = false
 }
 
-public func searchIndexWithQuery(query: String, top: Int) async -> [SimilarityIndex.SearchResult]?{
+public func searchIndexWithQuery(query: String, top: Int) async -> [SimilarityIndex.SearchResult]? {
     isSearching = true
-    var searchResults:[SimilarityIndex.SearchResult]?
+    var searchResults: [SimilarityIndex.SearchResult]?
     let elapsedTime = await clock.measure {
         let results = await similarityIndex?.search(query, top: top, metric: distanceMetric)
         searchResults = results
     }
 
     searchElapsedTime = elapsedTime
-
     isSearching = false
     return searchResults
 }
@@ -344,7 +304,6 @@ func exportIndex(_ index: SimilarityIndex, url: URL) {
     let encoder = JSONEncoder()
     encoder.outputFormatting = .prettyPrinted
 
-    // Map items into Pinecone import structure
     var pineconeIndexItems: [PineconeIndexItem] = []
     for item in index.indexItems {
         let pineconeItem = PineconeIndexItem(
@@ -362,75 +321,40 @@ func exportIndex(_ index: SimilarityIndex, url: URL) {
 
     do {
         let data = try encoder.encode(pineconeExport)
-//        let savePanel = NSSavePanel()
-//        savePanel.nameFieldStringValue = "\(index.indexName)_\(String(describing: currentModel))_\(index.dimension).json"
-//        savePanel.allowedContentTypes = [.json]
-//        savePanel.allowsOtherFileTypes = false
-//        savePanel.canCreateDirectories = true
-//
-//        savePanel.begin { response in
-//            if response == .OK, let url = savePanel.url {
-//                do {
-//                    try data.write(to: url)
-//                } catch {
-//                    print("Error writing index to file:", error)
-//                }
-//            }
-//        }
-        do {
-            try data.write(to: url)
-        } catch {
-            print("Error writing index to file:", error)
-        }
+        try data.write(to: url)
     } catch {
-        print("Error encoding index:", error)
+        print("Error encoding/writing index:", error)
     }
 }
 
-func saveIndex(url: URL, name: String){
+func saveIndex(url: URL, name: String) {
     guard let index = similarityIndex else { return }
-    do{
-        let res = try index.saveIndex(toDirectory: url, name: name)
-    }catch{
+    do {
+        _ = try index.saveIndex(toDirectory: url, name: name)
+    } catch {
         print(error)
     }
 }
 
-func BuildNewIndex(searchUrl: URL?, chunkSize: Int, chunkOverlap: Int) async{
-    if searchUrl == nil
-    {
+func BuildNewIndex(searchUrl: URL?, chunkSize: Int, chunkOverlap: Int) async {
+    guard let searchUrl = searchUrl else {
         print("empty url")
         return
     }
-    await fetchFolderContents(url: searchUrl!)
+    await fetchFolderContents(url: searchUrl)
     await splitTextFromFiles(chunkSize: chunkSize, chunkOverlap: chunkOverlap)
     let elapsedTime = await clock.measure {
         await generateIndexFromChunks()
     }
     print("Elapsed generate index: \(elapsedTime)")
-    
 }
 
 func loadExistingIndex(url: URL, name: String) async {
     let index = await SimilarityIndex(model: embeddingModel, metric: distanceMetric)
-    do{
-        let res = try index.loadIndex(fromDirectory: url, name: name)
+    do {
+        _ = try index.loadIndex(fromDirectory: url, name: name)
         similarityIndex = index
-    }catch{
+    } catch {
         print(error)
     }
 }
-
-//func main() async{
-//    print("Hello, Search Kit!")
-//    searchQuery = "The Birth of the Swatch"
-////    await BuildNewIndex()
-//    await loadExistingIndex(url: URL(fileURLWithPath: "/Users/guinmoon/dev/alpaca_llama_etc/LLMFarm/RAG_Test/RAG_Test"), name: "RAG_test_index")
-//    let elapsedTime2 = await clock.measure {
-//        await searchIndexWithQuery(query: searchQuery, top: searchResultsCount)
-//    }
-//    print("Elapsed search: \(elapsedTime2)")
-//    let res = searchResults
-//    print(res)
-////    saveIndex(url: URL(fileURLWithPath: "/Users/guinmoon/dev/alpaca_llama_etc/LLMFarm/RAG_Test/RAG_Test"), name: "RAG_test_index")
-//}
