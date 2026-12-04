@@ -61,6 +61,7 @@ struct ChatSettingsView: View {
     @State private var mlock: Bool = false
     @State private var mmap: Bool = true
     @State private var flash_attn: Bool = true
+    @State private var kv_cache_type: String = "Q8_0"
     
     @State private var prompt_format: String = "{{prompt}}"
     @State private var warm_prompt: String = "\n\n\n"
@@ -69,10 +70,12 @@ struct ChatSettingsView: View {
     @State private var add_bos_token: Bool = true
     @State private var add_eos_token: Bool = false
     @State private var parse_special_tokens: Bool = true
+    @State private var auto_chat_template: Bool = false
     
     @State private var model_temp: Float = 0.7
     @State private var model_top_k: Int32 = 40
     @State private var model_top_p: Float = 0.95
+    @State private var model_min_p: Float = 0.05
     @State private var model_repeat_last_n: Int32 = 64
     @State private var model_repeat_penalty: Float = 1.1
     @State private var mirostat: Int32 = 0
@@ -172,6 +175,7 @@ struct ChatSettingsView: View {
         }
         if let val = chat_config["mmap"] as? Bool { self._mmap = State(initialValue: val) }
         if let val = chat_config["flash_attn"] as? Bool { self._flash_attn = State(initialValue: val) }
+        if let val = chat_config["kv_cache_type"] as? String { self._kv_cache_type = State(initialValue: val) }
         if let val = chat_config["prompt_format"] as? String { self._prompt_format = State(initialValue: val) }
         if let val = chat_config["warm_prompt"] as? String { self._warm_prompt = State(initialValue: val) }
         if let val = chat_config["reverse_prompt"] as? String { self._reverse_prompt = State(initialValue: val) }
@@ -188,6 +192,7 @@ struct ChatSettingsView: View {
             }
         }
         if let val = chat_config["top_p"] as? Float { self._model_top_p = State(initialValue: val) }
+        if let val = chat_config["min_p"] as? Float { self._model_min_p = State(initialValue: val) }
         if let val = chat_config["repeat_penalty"] as? Float { self._model_repeat_penalty = State(initialValue: val) }
         if let val = chat_config["repeat_last_n"] as? Int32 { self._model_repeat_last_n = State(initialValue: val) }
         if let miro = chat_config["mirostat"] as? Int32 {
@@ -206,6 +211,7 @@ struct ChatSettingsView: View {
         if let val = chat_config["add_bos_token"] as? Bool { self._add_bos_token = State(initialValue: val) }
         if let val = chat_config["add_eos_token"] as? Bool { self._add_eos_token = State(initialValue: val) }
         if let val = chat_config["parse_special_tokens"] as? Bool { self._parse_special_tokens = State(initialValue: val) }
+        if let val = chat_config["auto_chat_template"] as? Bool { self._auto_chat_template = State(initialValue: val) }
         if let val = chat_config["save_load_state"] as? Bool { self._save_load_state = State(initialValue: val) }
         if let val = chat_config["chat_style"] as? String { self._chat_style = State(initialValue: val) }
 
@@ -247,6 +253,7 @@ struct ChatSettingsView: View {
         model_temp = template.temp
         model_top_k = template.top_k
         model_top_p = template.top_p
+        model_min_p = template.min_p
         model_repeat_penalty = template.repeat_penalty
         model_repeat_last_n = template.repeat_last_n
         reverse_prompt = template.reverse_prompt
@@ -260,6 +267,7 @@ struct ChatSettingsView: View {
         add_bos_token = template.add_bos_token
         add_eos_token = template.add_eos_token
         parse_special_tokens = template.parse_special_tokens
+        auto_chat_template = template.auto_chat_template
         mmap = template.mmap
         #if os(iOS)
         mlock = false
@@ -269,6 +277,7 @@ struct ChatSettingsView: View {
         tfs_z = template.tfs_z
         typical_p = template.typical_p
         flash_attn = template.flash_attn
+        kv_cache_type = template.kv_cache_type
         skip_tokens = template.skip_tokens
         if hardware_arch == "x86_64" {
             use_metal = false
@@ -301,6 +310,7 @@ struct ChatSettingsView: View {
             "repeat_penalty": Float(model_repeat_penalty),
             "top_k": Int32(model_top_k),
             "top_p": Float(model_top_p),
+            "min_p": Float(model_min_p),
             "mirostat": mirostat,
             "mirostat_eta": mirostat_eta,
             "mirostat_tau": mirostat_tau,
@@ -310,7 +320,9 @@ struct ChatSettingsView: View {
             "add_bos_token": add_bos_token,
             "add_eos_token": add_eos_token,
             "parse_special_tokens": parse_special_tokens,
+            "auto_chat_template": auto_chat_template,
             "flash_attn": flash_attn,
+            "kv_cache_type": kv_cache_type,
             "save_load_state": save_load_state,
             "skip_tokens": skip_tokens,
             "chat_style": chat_style,
@@ -428,6 +440,7 @@ struct ChatSettingsView: View {
                                                        mlock: $mlock,
                                                        mmap: $mmap,
                                                        flash_attn: $flash_attn,
+                                                       kv_cache_type: $kv_cache_type,
                                                        model_inference: $model_inference,
                                                        model_inference_inner: $model_inference_inner,
                                                        has_clip: $has_clip)
@@ -441,6 +454,7 @@ struct ChatSettingsView: View {
                                            add_bos_token: $add_bos_token,
                                            add_eos_token: $add_eos_token,
                                            parse_special_tokens: $parse_special_tokens,
+                                           auto_chat_template: $auto_chat_template,
                                            model_inference: $model_inference)
                     case 2:
                         GroupBox(label: Text("chatSettings.section.sampling")) {
@@ -449,6 +463,7 @@ struct ChatSettingsView: View {
                                                  model_temp: $model_temp,
                                                  model_top_k: $model_top_k,
                                                  model_top_p: $model_top_p,
+                                                 model_min_p: $model_min_p,
                                                  model_repeat_last_n: $model_repeat_last_n,
                                                  model_repeat_penalty: $model_repeat_penalty,
                                                  mirostat: $mirostat,
