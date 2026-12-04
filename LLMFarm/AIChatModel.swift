@@ -138,7 +138,7 @@ final class AIChatModel: ObservableObject {
     public func reload_chat(_ chat_selection: Dictionary<String, String>) {
         self.stop_predict()
         let nextChatName = chat_selection["chat"] ?? "Not selected"
-        // Если переключились на другой чат — сразу выгружаем старую модель из RAM/Metal
+        // ПУНКТ 3: Если переключились на другой чат — сразу выгружаем старую модель из RAM/Metal
         if self.chat?.chatName != nextChatName {
             self.chat = nil
         }
@@ -171,7 +171,7 @@ final class AIChatModel: ObservableObject {
             return nil
         }
         
-        // Освобождаем предыдущую модель ДО выделения памяти под новую, чтобы избежать Jetsam OOM
+        // ПУНКТ 3: Освобождаем предыдущую модель ДО выделения памяти под новую, чтобы избежать Jetsam OOM
         self.chat = nil
         
         self.model_name = model
