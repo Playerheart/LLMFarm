@@ -13,26 +13,42 @@ final class FileDownloader: NSObject, ObservableObject, URLSessionDownloadDelega
     @Published var progress: Double = 0.0
     @Published var status: DownloadStatus = .idle
 
-    private var session: URLSession!
+    private var session: URLSession?
     private var downloadTask: URLSessionDownloadTask?
     private var destinationURL: URL?
     private var onComplete: ((URL) -> Void)?
 
     override init() {
         super.init()
+    }
+
+    private func ensureSession() -> URLSession {
+        if let existing = session {
+            return existing
+        }
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 3600
-        self.session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        config.waitsForConnectivity = true
+        let newSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        self.session = newSession
+        return newSession
     }
 
     func start(url: URL, destination: URL, onComplete: ((URL) -> Void)? = nil) {
+        downloadTask?.cancel()
+        downloadTask = nil
+
         self.destinationURL = destination
         self.onComplete = onComplete
-        self.progress = 0.0
-        self.status = .downloading
 
-        let task = session.downloadTask(with: url)
+        DispatchQueue.main.async {
+            self.progress = 0.0
+            self.status = .downloading
+        }
+
+        let activeSession = ensureSession()
+        let task = activeSession.downloadTask(with: url)
         self.downloadTask = task
         task.resume()
     }
@@ -46,15 +62,15 @@ final class FileDownloader: NSObject, ObservableObject, URLSessionDownloadDelega
         }
     }
 
-    // MARK: - URLSessionDownloadDelegate
+    deinit {
+        session?.invalidateAndCancel()
+    }
 
     func urlSession(_ session: URLSession,
                     downloadTask: URLSessionDownloadTask,
                     didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64,
                     totalBytesExpectedToWrite: Int64) {
-        // КЛЮЧЕВОЙ МОМЕНТ: у HuggingFace с ?download=true totalBytesExpectedToWrite
-        // приходит как -1 или 0. Без этой защиты прогресс схлопывается в 1.0 = 100%.
         guard totalBytesExpectedToWrite > 0 else { return }
 
         let p = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
@@ -69,6 +85,10 @@ final class FileDownloader: NSObject, ObservableObject, URLSessionDownloadDelega
         guard let destination = destinationURL else { return }
 
         do {
+            let parentDir = destination.deletingLastPathComponent()
+            if !FileManager.default.fileExists(atPath: parentDir.path) {
+                try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
+            }
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }
@@ -89,15 +109,13 @@ final class FileDownloader: NSObject, ObservableObject, URLSessionDownloadDelega
     func urlSession(_ session: URLSession,
                     task: URLSessionTask,
                     didCompleteWithError error: Error?) {
+        self.downloadTask = nil
         if let error = error {
             DispatchQueue.main.async {
-                // NSURLErrorCancelled (-999) — это отмена пользователем, не ошибка
                 if (error as NSError).code != NSURLErrorCancelled {
                     self.status = .failed(error.localizedDescription)
                 }
             }
         }
-        // Разрываем retain cycle между сессией и делегатом
-        session.finishTasksAndInvalidate()
     }
 }
