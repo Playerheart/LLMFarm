@@ -19,28 +19,34 @@ struct PromptSettingsView: View {
 
     @State private var showManualFormat: Bool = false
 
-    private func dismissKeyboard() {
-        #if os(iOS)
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        #endif
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                GroupBox(label: HStack {
-                    Text("promptSettings.autoTemplate.title")
-                    SettingInfoButton(titleKey: "promptSettings.autoTemplate.title", descriptionKey: "promptSettings.autoTemplate.desc")
-                }) {
-                    Toggle("promptSettings.autoTemplate.toggle", isOn: $auto_chat_template)
-                        .padding(.vertical, 4)
+                GroupBox(label: Text("promptSettings.autoTemplate.title")) {
+                    Toggle(isOn: $auto_chat_template) {
+                        HStack(spacing: 6) {
+                            Text("promptSettings.autoTemplate.toggle")
+                            SettingInfoButton(
+                                titleKey: "promptSettings.autoTemplate.title",
+                                descriptionKey: "promptSettings.autoTemplate.desc"
+                            )
+                        }
+                    }
+                    .padding(6)
                 }
 
-                GroupBox(label: HStack {
-                    Text("promptSettings.section.format")
-                    SettingInfoButton(titleKey: "promptSettings.section.format", descriptionKey: "promptSettings.section.format.desc")
-                }) {
-                    VStack(alignment: .leading, spacing: 10) {
+                GroupBox(label: Text("promptSettings.section.format")) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 6) {
+                            Text("promptSettings.section.format")
+                                .font(.subheadline)
+                            SettingInfoButton(
+                                titleKey: "promptSettings.section.format",
+                                descriptionKey: "promptSettings.section.format.desc"
+                            )
+                            Spacer()
+                        }
+
                         if !auto_chat_template || showManualFormat {
                             TextEditor(text: $prompt_format)
                                 .frame(minHeight: 100)
@@ -65,33 +71,42 @@ struct PromptSettingsView: View {
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 }
+                                .padding(.vertical, 4)
                             }
                             .buttonStyle(.borderless)
                         }
 
-                        HStack {
-                            Text("promptSettings.reversePrompts")
-                            SettingInfoButton(titleKey: "promptSettings.reversePrompts", descriptionKey: "promptSettings.reversePrompts.desc")
-                            Spacer()
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.reversePrompts")
+                                SettingInfoButton(
+                                    titleKey: "promptSettings.reversePrompts",
+                                    descriptionKey: "promptSettings.reversePrompts.desc"
+                                )
+                            }
                             TextField("<|im_end|>", text: $reverse_prompt)
                                 .textFieldStyle(.roundedBorder)
-                                .frame(maxWidth: 160)
+                                .font(.system(.footnote, design: .monospaced))
                         }
 
-                        HStack {
-                            Text("promptSettings.skipTokens")
-                            SettingInfoButton(titleKey: "promptSettings.skipTokens", descriptionKey: "promptSettings.skipTokens.desc")
-                            Spacer()
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.skipTokens")
+                                SettingInfoButton(
+                                    titleKey: "promptSettings.skipTokens",
+                                    descriptionKey: "promptSettings.skipTokens.desc"
+                                )
+                            }
                             TextField("<|im_start|>", text: $skip_tokens)
                                 .textFieldStyle(.roundedBorder)
-                                .frame(maxWidth: 160)
+                                .font(.system(.footnote, design: .monospaced))
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(6)
                 }
 
                 GroupBox(label: Text("promptSettings.section.options")) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
                         Toggle(isOn: $add_bos_token) {
                             HStack(spacing: 6) {
                                 Text("promptSettings.bos")
@@ -111,15 +126,11 @@ struct PromptSettingsView: View {
                             }
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(6)
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.bottom, 12)
         }
         .scrollDismissesKeyboard(.interactively)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            dismissKeyboard()
-        }
     }
 }
