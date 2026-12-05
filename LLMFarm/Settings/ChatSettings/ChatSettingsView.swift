@@ -225,6 +225,12 @@ struct ChatSettingsView: View {
         }
     }
 
+    private func dismissKeyboard() {
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+
     private func applyDetectedPreset(for fileName: String) {
         guard !fileName.isEmpty, fileName != "Select model" else { return }
         let preset = ModelPresetDetector.detect(from: fileName)
@@ -347,6 +353,7 @@ struct ChatSettingsView: View {
     }
 
     func save_chat_settings() {
+        dismissKeyboard()
         if model_file_path == "Select model" || model_file_path.isEmpty {
             model_not_selected_alert = true
             return
@@ -388,6 +395,7 @@ struct ChatSettingsView: View {
                     model_not_selected_alert: $model_not_selected_alert,
                     save_chat_settings: save_chat_settings,
                     onBackToBasic: showAdvancedSettings ? {
+                        dismissKeyboard()
                         withAnimation(.easeInOut(duration: 0.2)) {
                             showAdvancedSettings = false
                         }
@@ -468,6 +476,7 @@ struct ChatSettingsView: View {
                             }
 
                             Button {
+                                dismissKeyboard()
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     showAdvancedSettings = true
                                 }
@@ -583,6 +592,10 @@ struct ChatSettingsView: View {
                 }
             }
             .padding([.leading, .trailing], 5)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                dismissKeyboard()
+            }
             #if os(macOS)
             .padding(.top, topSafeAreaInset())
             .padding(.bottom, bottomSafeAreaInset())
@@ -595,9 +608,7 @@ struct ChatSettingsView: View {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("common.done") {
-                    #if os(iOS)
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    #endif
+                    dismissKeyboard()
                 }
             }
         }
