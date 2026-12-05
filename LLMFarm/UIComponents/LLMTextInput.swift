@@ -2,28 +2,23 @@
 //  LLMTextInput.swift
 //  LLMFarm
 //
-//  Created by guinmoon on 17.01.2024.
-//
 
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
+import SimilaritySearchKit
+import SimilaritySearchKitDistilbert
+import SimilaritySearchKitMiniLMAll
+import SimilaritySearchKitMiniLMMultiQA
 
 public struct MessageInputViewHeightKey: PreferenceKey {
-    /// Default height of 0.
-    ///
     public static var defaultValue: CGFloat = 0
-    
-    
-    
-    /// Writes the received value to the `PreferenceKey`.
-    ///
+
     public static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = nextValue()
     }
 }
 
-
-/// View modifier to write the height of a `View` to the ``MessageInputViewHeightKey`` SwiftUI `PreferenceKey`.
 extension View {
     func messageInputViewHeight(_ value: CGFloat) -> some View {
         self.preference(key: MessageInputViewHeightKey.self, value: value)
@@ -36,44 +31,28 @@ extension Image {
     func getNSImage() -> NSImage? {
         let image = resizable()
             .scaledToFill()
-        //            .frame(width: newSize.width, height: newSize.height)
             .clipped()
         return ImageRenderer(content: image).nsImage
     }
-    //    func getNSImage() -> NSImage? {
-    //        let image = resizable()
-    //        return NSImage(data: image)
-    //    }
 }
 #elseif os(iOS)
-
 extension Image {
     @MainActor
     func getUIImage() -> UIImage? {
         let image = resizable()
-        //            .scaledToFill()
-        //        //            .frame(width: newSize.width, height: newSize.height)
-        //            .clipped()
         return ImageRenderer(content: image).uiImage?.fixedOrientation
     }
-    //    func getUIImage() -> UIImage? {
-    //        let image = resizable()
-    //        return UIImage(data: image).fixedOrientation
-    //    }
-    
 }
 #endif
 
-
-
 public struct LLMTextInput: View {
-    
-    
-    
+
     private let messagePlaceholder: String
-    private let showAttachmentBtn:Bool
+    private let showAttachmentBtn: Bool
     var focusedField: FocusState<Field?>.Binding
     @EnvironmentObject var aiChatModel: AIChatModel
+    @ObservedObject private var voiceManager = VoiceAssistantManager.shared
+
     @State public var input_text: String = ""
     @State private var messageViewHeight: CGFloat = 0
     @State private var selectedPhoto: PhotosPickerItem?
@@ -85,89 +64,203 @@ public struct LLMTextInput: View {
     @State private var platformImage: UIImage?
 #endif
     @State public var imgCahcePath: String?
-    @Binding private var autoScroll:Bool
-    @Binding private var enableRAG:Bool
+    @Binding private var autoScroll: Bool
+    @Binding private var enableRAG: Bool
+
     @State private var isAttachmentPopoverPresented: Bool = false
-    
-    //    @FocusState private var focusedField: Field?
-    
-    
-    
-    
-    
-    public var body: some View {
-        HStack(alignment: .bottom) {
-//            if self.showAttachmentBtn{
-                if imgCahcePath != nil && platformImage != nil{
-                    HStack{
-#if os(macOS)
-                        Image(nsImage:platformImage!)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(maxWidth: 30,maxHeight: 40)
-#else
-                        Image(uiImage:platformImage!)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(maxWidth: 30,maxHeight: 40)
-                        //                            .clipShape(Circle())
-#endif
-                        // image!
+    @State private var isImportingRagDoc: Bool = false
+    @State private var isIndexingRagDoc: Bool = false
+    @State private var attachedRagFiles: [String] = []
+
+    private let targetDocExts = [".pdf", ".txt", ".md", ".log", ".csv", ".json", ".swift", ".py", ".yml", ".yaml"]
+
+    private func refreshRagFilesList() {
+        let docsRelDir = GetRagDirRelPath(chat_name: aiChatModel.chat_name) + "/docs"
+        let list = getFileListByExts(dir: docsRelDir, exts: targetDocExts) ?? []
+        attachedRagFiles = list.compactMap { $0["file_name"] }
+    }
+
+    private func quickImportRagDocument(from selectedFile: URL) {
+        Task {
+            let hasAccess = selectedFile.startAccessingSecurityScopedResource()
+            defer {
+                if hasAccess {
+                    selectedFile.stopAccessingSecurityScopedResource()
+                }
+            }
+
+            guard let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+                return
+            }
+
+            let docsRelDir = GetRagDirRelPath(chat_name: aiChatModel.chat_name) + "/docs"
+            let destinationDir = documentsPath.appendingPathComponent(docsRelDir)
+            try? FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+
+            var targetName = selectedFile.lastPathComponent
+            let ext = selectedFile.pathExtension.lowercased()
+            if ext.isEmpty || !targetDocExts.contains("." + ext) {
+                targetName += ".txt"
+            }
+
+            let destinationFile = destinationDir.appendingPathComponent(targetName)
+            do {
+                if FileManager.default.fileExists(atPath: destinationFile.path) {
+                    try FileManager.default.removeItem(at: destinationFile)
+                }
+                try FileManager.default.copyItem(at: selectedFile, to: destinationFile)
+
+                isIndexingRagDoc = true
+                aiChatModel.ResetRAGUrl()
+                let info = getChatInfo(aiChatModel.chat_name)
+                let cSize = info?["chunk_size"] as? Int ?? 256
+                let cOverlap = info?["chunk_overlap"] as? Int ?? 100
+                let embModel = getCurrentModelFromStr(info?["current_model"] as? String ?? "")
+                let metric = getComparisonAlgorithmFromStr(info?["comparison_algorithm"] as? String ?? "")
+                let splitter = getChunkMethodFromStr(info?["chunk_method"] as? String ?? "")
+
+                await addFileToIndex(
+                    fileURL: destinationFile,
+                    ragURL: aiChatModel.ragUrl,
+                    currentModel: embModel,
+                    comparisonAlgorithm: metric,
+                    chunkMethod: splitter,
+                    customChunkSize: cSize,
+                    customChunkOverlap: cOverlap
+                )
+                aiChatModel.ragIndexLoaded = true
+                refreshRagFilesList()
+                isIndexingRagDoc = false
+            } catch {
+                isIndexingRagDoc = false
+                print("Quick RAG import error: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var ragStatusBanner: some View {
+        if enableRAG {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: attachedRagFiles.isEmpty ? "exclamationmark.triangle.fill" : "doc.text.fill")
+                        .foregroundColor(attachedRagFiles.isEmpty ? .orange : .accentColor)
+                        .font(.caption)
+
+                    if isIndexingRagDoc {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                        Text("rag.banner.indexing")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else if attachedRagFiles.isEmpty {
+                        Text("rag.banner.noFiles")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    } else {
+                        Text(String(
+                            format: NSLocalizedString("rag.banner.filesCount", comment: ""),
+                            attachedRagFiles.count,
+                            attachedRagFiles.joined(separator: ", ")
+                        ))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
                     }
-                    .cornerRadius(5) /// make the background rounded
-                    .overlay( /// apply a rounded border
-                        RoundedRectangle(cornerRadius: 5)
-                            .stroke(.gray, lineWidth: 1)
+
+                    Spacer()
+
+                    Button {
+                        isImportingRagDoc = true
+                    } label: {
+                        Label("rag.banner.addFile", systemImage: "plus.circle.fill")
+                            .font(.caption.weight(.medium))
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(isIndexingRagDoc)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(attachedRagFiles.isEmpty ? Color.orange.opacity(0.12) : Color.accentColor.opacity(0.1))
+            )
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
+
+    public var body: some View {
+        VStack(spacing: 4) {
+            ragStatusBanner
+
+            HStack(alignment: .bottom, spacing: 8) {
+                if imgCahcePath != nil && platformImage != nil {
+                    HStack {
+#if os(macOS)
+                        Image(nsImage: platformImage!)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: 32, maxHeight: 40)
+#else
+                        Image(uiImage: platformImage!)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(maxWidth: 32, maxHeight: 40)
+#endif
+                    }
+                    .cornerRadius(6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(.gray.opacity(0.5), lineWidth: 1)
                     )
                 }
-                Group {
-                    attachButton
+
+                attachButton
+                    .padding(.bottom, 6)
+
+                HStack(alignment: .bottom, spacing: 6) {
+                    TextField(messagePlaceholder, text: $input_text, axis: .vertical)
+                        .onSubmit {
+                            sendMessageButtonPressed(img_path: imgCahcePath)
+                        }
+                        .textFieldStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                        .focused(focusedField, equals: .msg)
+                        .lineLimit(1...5)
+
+                    Button {
+                        voiceManager.toggleRecording { transcript in
+                            input_text = transcript
+                        }
+                    } label: {
+                        Image(systemName: voiceManager.isRecording ? "waveform.circle.fill" : "mic.fill")
+                            .font(.system(size: 18))
+                            .foregroundColor(voiceManager.isRecording ? .red : .secondary)
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .frame(minWidth: 33)
-                .padding(.leading, -22)
-                .zIndex(1)
-//            }
-            
-            TextField(messagePlaceholder, text: $input_text, axis: .vertical )
-                .onSubmit {
-                    sendMessageButtonPressed(img_path:imgCahcePath)
-                }
-                .textFieldStyle(.plain)
-                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background {
                     RoundedRectangle(cornerRadius: 20)
-#if os(macOS)
-                        .stroke(Color(NSColor.systemGray), lineWidth: 0.2)
-#else
-                        .stroke(Color(UIColor.systemGray2), lineWidth: 0.2)
-#endif
-                        .background {
+                        .fill(Color.secondary.opacity(0.12))
+                        .overlay(
                             RoundedRectangle(cornerRadius: 20)
-                                .fill(.white.opacity(0.1))
-                        }
-                        .padding(.trailing, -42)
-                        .padding(.leading,-22)
-//                        .padding(.leading, self.showAttachmentBtn ? 5: 0)
-                    
+                                .stroke(voiceManager.isRecording ? Color.red.opacity(0.6) : Color.secondary.opacity(0.25), lineWidth: 0.8)
+                        )
                 }
-                .focused(focusedField, equals: .msg)
-                .lineLimit(1...5)
-            Group {
+
                 sendButton
                     .disabled(disable_send())
+                    .padding(.bottom, 6)
             }
-            .frame(minWidth: 33)
-            
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
         }
-        .padding(.horizontal, 16)
-#if os(macOS)
-        .padding(.top, 2)
-#else
-        .padding(.top, 6)
-#endif
-        .padding(.bottom, 10)
         .background(.thinMaterial)
         .background {
             GeometryReader { proxy in
@@ -175,218 +268,152 @@ public struct LLMTextInput: View {
                     .onAppear {
                         messageViewHeight = proxy.size.height
                     }
-                    .onChange(of: input_text) { msg in
+                    .onChange(of: input_text) { _ in
                         messageViewHeight = proxy.size.height
                     }
             }
         }
         .messageInputViewHeight(messageViewHeight)
+        .onChange(of: enableRAG) { isEnabled in
+            if isEnabled {
+                refreshRagFilesList()
+            }
+        }
+        .onChange(of: aiChatModel.chat_name) { _ in
+            if enableRAG {
+                refreshRagFilesList()
+            }
+        }
+        .fileImporter(
+            isPresented: $isImportingRagDoc,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            if let url = try? result.get().first {
+                quickImportRagDocument(from: url)
+            }
+        }
     }
-    
-    private func disable_send() -> Bool{
+
+    private func disable_send() -> Bool {
         if input_text.isEmpty &&
             !aiChatModel.predicting &&
-            imgCahcePath == nil
-        {
+            imgCahcePath == nil {
             return true
         }
         return false
     }
-    
+
     private var popoverContent: some View {
-        HStack{
-            if (showAttachmentBtn){
+        VStack(alignment: .leading, spacing: 12) {
+            if showAttachmentBtn {
                 PhotosPicker(
                     selection: $selectedPhoto,
                     matching: .images
                 ) {
-                    Image(systemName: "photo.badge.plus")
-                    //                        .resizable()
-                    //                        .frame(width: 19,height: 16)
+                    Label("chat.attach.image", systemImage: "photo.badge.plus")
+                        .font(.subheadline)
                 }
-                .padding(.leading)
-                .font(.title2)
                 .buttonStyle(.borderless)
-                //                .offset(x: 10, y: -7)
-                .task(id: selectedPhoto)  {
-                    //            if selectedPhoto?.supportedContentTypes.first == .image {
-                    //            image = try? await selectedPhoto?.loadTransferable(type: Image.self)
+                .task(id: selectedPhoto) {
                     if let data = try? await selectedPhoto?.loadTransferable(type: Data.self) {
                         isAttachmentPopoverPresented = false
                         selectedImageData = data
-                        if selectedImageData != nil {
+                        if let imgData = selectedImageData {
 #if os(macOS)
-                            //                platformImage = image?.getNSImage()
-                            platformImage = NSImage(data: selectedImageData!)
+                            platformImage = NSImage(data: imgData)
                             imgCahcePath = save_image_from_library_to_cache(platformImage)
 #elseif os(iOS)
-                            platformImage = UIImage(data: selectedImageData!)?.fixedOrientation
-                            //                platformImage = image?.getUIImage()
+                            platformImage = UIImage(data: imgData)?.fixedOrientation
                             imgCahcePath = save_image_from_library_to_cache(platformImage)
 #endif
                         }
                     }
                 }
-                .frame( alignment: .leading)
             }
-            
-            Toggle("chat.rag.toggle", isOn: $enableRAG)
-                .frame( alignment: .leading)
-                .fixedSize()
-#if !os(macOS)
-                .scaleEffect(0.8)
-#endif
-                .offset(x: 5)
-//                    .toggleStyle(SymbolToggleStyle(systemImage: "o.circle.fill", activeColor: .purple))
-            
+
+            Toggle(isOn: $enableRAG) {
+                Label("chat.rag.toggle", systemImage: "doc.text.magnifyingglass")
+                    .font(.subheadline)
+            }
+            .fixedSize()
         }
-#if os(macOS)
-        .frame(minWidth: calcPopoverWidth(), minHeight: 60)
-        
-#else
-        .frame(minWidth: calcPopoverWidth(), maxHeight: 60)
-#endif
+        .padding(14)
         .presentationCompactAdaptation(.popover)
     }
-    
-    private func calcPopoverWidth() -> CGFloat{
-        if showAttachmentBtn {
-            return 160
-        }else{
-            return 100
-        }
-    }
-    
-    private var sendButton: some View {
 
+    private var sendButton: some View {
         Button(
             action: {
-                sendMessageButtonPressed(img_path:imgCahcePath)
+                sendMessageButtonPressed(img_path: imgCahcePath)
             },
             label: {
                 Image(systemName: aiChatModel.action_button_icon)
-                //                    .accessibilityLabel(String(localized: "SEND_MESSAGE", bundle: .module))
                     .font(.title2)
-#if os(macOS)
-                    .foregroundColor(disable_send() ? Color(.systemGray) : .accentColor)
-#else
-                    .foregroundColor(disable_send() ? Color(.systemGray5) : .accentColor)
-#endif
+                    .foregroundColor(disable_send() ? Color.secondary.opacity(0.4) : .accentColor)
             }
         )
         .buttonStyle(.borderless)
-        .offset(x: -5, y: -7)
     }
-    
+
     private var attachButton: some View {
         Button(action: {
             self.isAttachmentPopoverPresented = true
         }) {
-            Image(systemName: "plus.circle")
-                .resizable()
-                .frame(width: 20,height: 20)
+            Image(systemName: enableRAG ? "plus.circle.fill" : "plus.circle")
+                .font(.title2)
+                .foregroundColor(enableRAG ? .accentColor : .secondary)
         }
         .buttonStyle(.borderless)
         #if os(macOS)
-        .offset(x: 20, y: -6)
         .sheet(isPresented: $isAttachmentPopoverPresented) {
             popoverContent
         }
         #else
-        .offset(x: 20, y: -10)
         .popover(isPresented: $isAttachmentPopoverPresented) {
             popoverContent
         }
         #endif
-        
-
     }
-    
-    /// - Parameters:
-    ///   - chat: The chat that should be appended to.
-    ///   - messagePlaceholder: Placeholder text that should be added in the input field
+
     public init(
-        //        _ chat: Binding<Chat>,
         messagePlaceholder: String? = nil,
         show_attachment_btn: Bool,
         focusedField: FocusState<Field?>.Binding,
         auto_scroll: Binding<Bool>,
         enableRAG: Binding<Bool>
     ) {
-        //        self._chat = chat
         self.messagePlaceholder = messagePlaceholder ?? NSLocalizedString(
             "chat.input.defaultPlaceholder",
-            comment: "Fallback-плейсхолдер в поле ввода, если родитель не передал свой"
+            comment: "Fallback placeholder"
         )
         self.showAttachmentBtn = show_attachment_btn
         self.focusedField = focusedField
         self._autoScroll = auto_scroll
         self._enableRAG = enableRAG
     }
-    
-    
-    
+
     private func sendMessageButtonPressed(img_path: String?) {
+        if voiceManager.isRecording {
+            voiceManager.stopRecording()
+        }
         Task {
-            if (aiChatModel.predicting){
+            if aiChatModel.predicting {
                 aiChatModel.stop_predict()
-            }else
-            {
+            } else {
+                let textToSend = input_text
+                input_text = ""
                 imgCahcePath = nil
                 image = nil
                 selectedPhoto = nil
                 autoScroll = true
-                await aiChatModel.Send(message: input_text,attachment: img_path,
-                                       attachment_type:img_path == nil ? nil: "img", useRag: enableRAG)
-                input_text = ""
-//                Task {
-//                    await aiChatModel.send(message: input_text,img_path: img_path, useRag: enableRAG)
-//                    input_text = ""
-//                }
+                await aiChatModel.Send(
+                    message: textToSend,
+                    attachment: img_path,
+                    attachment_type: img_path == nil ? nil : "img",
+                    useRag: enableRAG
+                )
             }
         }
-        
-    }
-    
-}
-
-#if !os(macOS)
-struct SymbolToggleStyle: ToggleStyle {
-
-    var systemImage: String = "checkmark"
-    var activeColor: Color = .green
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            configuration.label
-
-            Spacer()
-
-            RoundedRectangle(cornerRadius: 30)
-                .fill(configuration.isOn ? activeColor : Color(.systemGray5))
-                .overlay {
-                    Circle()
-                        .fill(.white)
-                        .padding(3)
-                        .overlay {
-                            Image(systemName: systemImage)
-                                .foregroundColor(configuration.isOn ? activeColor : Color(.systemGray5))
-                        }
-                        .offset(x: configuration.isOn ? 10 : -10)
-
-                }
-                .frame(width: 50, height: 32)
-                .onTapGesture {
-                    withAnimation(.linear(duration: 10)) {
-                        configuration.isOn.toggle()
-                    }
-                }
-        }
     }
 }
-
-#endif
-//
-//#Preview {
-//    LLMTextInput()
-//}
