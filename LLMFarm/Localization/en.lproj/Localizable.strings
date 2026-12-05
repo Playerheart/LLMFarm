@@ -58,6 +58,7 @@ LLMFarm — English localization
 "chatSettings.autoSummary.precision" = "Accuracy profile:";
 "chatSettings.advanced.open" = "Advanced Settings";
 "chatSettings.advanced.back" = "Back to Basic";
+"chatSettings.advanced.backShort" = "Back";
 /* --- Settings header --- */
 "settingsHeader.cancel" = "Cancel";
 "settingsHeader.title.edit" = "Edit Chat";
