@@ -385,6 +385,9 @@ struct ChatSettingsView: View {
             if showAdvancedSettings {
                 ChatSettingTabs(index: $tabIndex, edit_chat_dialog: $edit_chat_dialog)
                     .edgesIgnoringSafeArea(.all)
+                    .onChange(of: tabIndex) { _ in
+                        dismissKeyboard()
+                    }
             }
 
             VStack {
