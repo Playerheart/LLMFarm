@@ -386,7 +386,12 @@ struct ChatSettingsView: View {
                     edit_chat_dialog: $edit_chat_dialog,
                     model_title: $chat_title,
                     model_not_selected_alert: $model_not_selected_alert,
-                    save_chat_settings: save_chat_settings
+                    save_chat_settings: save_chat_settings,
+                    onBackToBasic: showAdvancedSettings ? {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAdvancedSettings = false
+                        }
+                    } : nil
                 )
                 .padding([.leading, .trailing], 8)
 
@@ -469,9 +474,11 @@ struct ChatSettingsView: View {
                             } label: {
                                 HStack {
                                     Image(systemName: "gearshape.2")
+                                        .foregroundColor(.accentColor)
                                     Text("chatSettings.advanced.open")
                                     Spacer()
                                     Image(systemName: "chevron.right")
+                                        .foregroundColor(.secondary)
                                 }
                                 .padding()
                                 .background(Color.secondary.opacity(0.12))
@@ -483,20 +490,6 @@ struct ChatSettingsView: View {
                     }
                     .scrollDismissesKeyboard(.interactively)
                 } else {
-                    HStack {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                showAdvancedSettings = false
-                            }
-                        } label: {
-                            Label("chatSettings.advanced.back", systemImage: "chevron.left")
-                                .font(.subheadline)
-                        }
-                        .buttonStyle(.borderless)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 8)
-
                     switch tabIndex {
                     case 0:
                         ScrollView {
@@ -573,16 +566,19 @@ struct ChatSettingsView: View {
                             chunkMethod: $chunkMethod
                         )
                     default:
-                        GroupBox(label: Text("chatSettings.section.other")) {
-                            AdditionalSettingsView(
-                                save_load_state: $save_load_state,
-                                save_as_template_name: $save_as_template_name,
-                                chat_style: $chat_style,
-                                chat_styles: $chat_styles,
-                                get_chat_options_dict: get_chat_options_dict,
-                                refresh_templates: refresh_templates
-                            )
+                        ScrollView {
+                            GroupBox(label: Text("chatSettings.section.other")) {
+                                AdditionalSettingsView(
+                                    save_load_state: $save_load_state,
+                                    save_as_template_name: $save_as_template_name,
+                                    chat_style: $chat_style,
+                                    chat_styles: $chat_styles,
+                                    get_chat_options_dict: get_chat_options_dict,
+                                    refresh_templates: refresh_templates
+                                )
+                            }
                         }
+                        .scrollDismissesKeyboard(.interactively)
                     }
                 }
             }
