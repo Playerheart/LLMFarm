@@ -1,14 +1,12 @@
 //
-//  BasicSettingsView.swift
+//  LLMFarm/Settings/ChatSettings/BasicSettingsView.swift
 //  LLMFarm
-//
-//  Created by guinmoon on 22.06.2024.
 //
 
 import SwiftUI
 
 struct BasicSettingsView: View {
-    
+
     @Binding var chat_title: String
     @Binding var model_icon: String
     @Binding var model_icons: [String]
@@ -21,109 +19,78 @@ struct BasicSettingsView: View {
     @Binding var model_setting_templates: [ChatSettingsTemplate]
     @Binding var applying_template: Bool
     var apply_setting_template: (ChatSettingsTemplate) -> Void
-    
-    
+
+    private let symbolIcons: [String] = [
+        "bubble.left.and.bubble.right.fill",
+        "cpu.fill",
+        "sparkles",
+        "doc.text.magnifyingglass",
+        "chevron.left.forwardslash.chevron.right",
+        "brain.head.profile",
+        "waveform",
+        "lightbulb.fill"
+    ]
+
+    private var currentSymbol: String {
+        let legacyMap: [String: String] = [
+            "ava0": "bubble.left.and.bubble.right.fill",
+            "ava1": "cpu.fill",
+            "ava2": "sparkles",
+            "ava3": "doc.text.magnifyingglass",
+            "ava4": "chevron.left.forwardslash.chevron.right",
+            "ava5": "brain.head.profile",
+            "ava6": "waveform",
+            "ava7": "lightbulb.fill"
+        ]
+        if let mapped = legacyMap[model_icon] {
+            return mapped
+        }
+        return symbolIcons.contains(model_icon) ? model_icon : "bubble.left.and.bubble.right.fill"
+    }
+
     var body: some View {
-        
-        HStack{
-            
-            Picker("", selection: $model_icon) {
-//                                LazyVGrid(columns: [GridItem(.flexible(minimum: 20, maximum: 50)),GridItem(.flexible(minimum: 20, maximum: 50))], spacing: 5) {
-                    ForEach(model_icons, id: \.self) { img in
-                        Image(img+"_48")
-                            .resizable()
-                            .background( Color("color_bg_inverted").opacity(0.05))
-                            .padding(EdgeInsets(top: 7, leading: 5, bottom: 7, trailing: 5))
-                            .frame(width: 48, height: 48)
-                            .clipShape(Circle())
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Menu {
+                    ForEach(symbolIcons, id: \.self) { symbol in
+                        Button {
+                            model_icon = symbol
+                        } label: {
+                            Label(symbol, systemImage: symbol)
+                        }
                     }
-//                                }
-            }
-            .pickerStyle(.menu)
-            
-            .frame(maxWidth: 80, alignment: .leading)
-            .frame(height: 48)
-            
-#if os(macOS)
-            DidEndEditingTextField(text: $chat_title,didEndEditing: { newName in})
-                .frame(maxWidth: .infinity, alignment: .leading)
-            //                            .padding([.trailing, .leading, .top])
-#else
-            TextField("basicSettings.title.placeholder", text: $chat_title)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textFieldStyle(.plain)
-            //                            .padding([.trailing, .leading, .top])
-#endif
-            
-            
-            
-            //                            Text("Icon:")
-            //                                .frame(maxWidth: .infinity, alignment: .leading)
-            
-        }
-        .padding([.top ])
-        
-        HStack{
-            Text("basicSettings.settingsTemplate")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Picker("", selection: $model_settings_template) {
-                ForEach(model_setting_templates, id: \.self) { template in
-                    Text(template.template_name).tag(template)
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(Color.accentColor.opacity(0.15))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: currentSymbol)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.accentColor)
+                    }
                 }
+
+                #if os(macOS)
+                DidEndEditingTextField(text: $chat_title, didEndEditing: { _ in })
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                #else
+                TextField("basicSettings.title.placeholder", text: $chat_title)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                #endif
             }
-            .onChange(of: model_settings_template) { tmpl in
-                applying_template = true
-                apply_setting_template(model_settings_template)
+            .padding(.top, 4)
+
+            HStack {
+                Text("basicSettings.autoPresetStatus")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text(model_settings_template.template_name)
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(.accentColor)
             }
-            .pickerStyle(.menu)
+            .padding(.horizontal, 4)
         }
-        .padding(.horizontal, 5)
-        .padding(.top, 8)
-        
-        // Потом надо вернуть, например для выбора между Minicpm, Bunny и т д
-        // HStack{
-        //     Text("Inference:")
-        //         .frame(maxWidth: .infinity, alignment: .leading)
-        //     Picker("", selection: $model_inference) {
-        //         ForEach(model_inferences, id: \.self) {
-        //             Text($0)
-        //         }
-        //     }
-        //     .pickerStyle(.menu)
-        //     //
-        // }
-        // .padding(.horizontal, 5)
-        // .padding(.top, 8)
-        // .onChange(of: model_inference){ inf in
-        //     if model_inference != "ggjt_v3"{
-        //         model_inference_inner = model_inference
-        //     }else{
-        //         model_inference_inner = ggjt_v3_inference
-        //     }
-        // }
-        
-        
-        // if model_inference == "ggjt_v3"{
-        //     HStack{
-        //         Text("Inference ggjt_v3:")
-        //             .frame(maxWidth: .infinity, alignment: .leading)
-        //         Picker("", selection: $ggjt_v3_inference) {
-        //             ForEach(ggjt_v3_inferences, id: \.self) {
-        //                 Text($0)
-        //             }
-        //         }
-        //         .pickerStyle(.menu)
-        //         //
-        //     }
-        //     .padding(.horizontal, 5)
-        //     .padding(.top, 8)
-        //     .onChange(of: ggjt_v3_inference){ inf in
-        //         model_inference_inner = ggjt_v3_inference
-        //     }
-        // }
     }
 }
-
-//#Preview {
-//    BasicSettingsView()
-//}
