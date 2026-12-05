@@ -1,39 +1,37 @@
 //
 //  MessageView.swift
-//  Created by guinmoon
+//  LLMFarm
 //
-
 
 import SwiftUI
 import MarkdownUI
-
 
 struct MessageView: View {
     var message: Message
     @Binding var chatStyle: String
     @State var status: String?
 
-    // Для кнопок "Копировать"
+    @ObservedObject private var voiceManager = VoiceAssistantManager.shared
     @State private var copiedAll: Bool = false
     @State private var copiedCode: Bool = false
 
     private struct SenderView: View {
         var sender: Message.Sender
         var current_model = "LLM"
-        
+
         var body: some View {
             switch sender {
             case .user:
                 Text("message.sender.you")
-                    .font(.caption)
-                    .foregroundColor(.accentColor)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(.secondary)
             case .user_rag:
-                Text("RAG")
-                    .font(.caption)
+                Label("RAG", systemImage: "doc.text.magnifyingglass")
+                    .font(.caption2.weight(.semibold))
                     .foregroundColor(.accentColor)
             case .system:
                 Text(current_model)
-                    .font(.caption)
+                    .font(.caption2.weight(.semibold))
                     .foregroundColor(.accentColor)
             }
         }
@@ -45,14 +43,14 @@ struct MessageView: View {
         @Binding var status: String?
         var sender: Message.Sender
         @State var showRag = false
-        
+
         var body: some View {
             switch message.state {
             case .none:
                 VStack(alignment: .leading) {
                     ProgressView()
-                    if status != nil{
-                        Text(status!)
+                    if let statusText = status {
+                        Text(statusText)
                             .font(.footnote)
                     }
                 }
@@ -64,50 +62,44 @@ struct MessageView: View {
 
             case .typed:
                 VStack(alignment: .leading) {
-                    if message.header != ""{
+                    if !message.header.isEmpty {
                         Text(message.header)
                             .font(.footnote)
                             .foregroundColor(Color.gray)
                             .textSelection(.enabled)
                     }
                     MessageImage(message: message)
-                    if sender == .user_rag{
-                        VStack{
-                            Button(
-                                action: {
-                                    showRag = !showRag
-                                },
-                                label: {
-                                    if showRag{
-                                        Text("message.hide")
-                                            .font(.footnote)
-                                    }else{
-                                        Text("message.showText")
-                                            .font(.footnote)
-                                    }
-                                }
-                            )
-                            .buttonStyle(.borderless)
-                            if showRag{
-                                Text(LocalizedStringKey(message.text)).font(.footnote).textSelection(.enabled)
+                    if sender == .user_rag {
+                        VStack(alignment: .leading) {
+                            Button {
+                                showRag.toggle()
+                            } label: {
+                                Text(showRag ? "message.hide" : "message.showText")
+                                    .font(.footnote)
                             }
-                        }.textSelection(.enabled)
-                    }else{
+                            .buttonStyle(.borderless)
+                            if showRag {
+                                Text(LocalizedStringKey(message.text))
+                                    .font(.footnote)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    } else {
                         Text(LocalizedStringKey(message.text))
                             .textSelection(.enabled)
                     }
-                }.textSelection(.enabled)
+                }
 
             case .predicting:
-                HStack {
-                    Text(message.text).textSelection(.enabled)
+                HStack(alignment: .bottom, spacing: 6) {
+                    Text(message.text)
+                        .textSelection(.enabled)
                     ProgressView()
-                        .padding(.leading, 3.0)
-                        .frame(maxHeight: .infinity,alignment: .bottom)
-                }.textSelection(.enabled)
+                        .scaleEffect(0.75)
+                }
 
             case .predicted(totalSecond: let totalSecond):
-                VStack(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 6) {
                     switch chatStyle {
                     case "DocC":
                         Markdown(message.text).markdownTheme(.docC).textSelection(.enabled)
@@ -116,77 +108,100 @@ struct MessageView: View {
                     case "GitHub":
                         Markdown(message.text).markdownTheme(.gitHub).textSelection(.enabled)
                     default:
-                        Text(message.text).textSelection(.enabled).textSelection(.enabled)
+                        Text(message.text).textSelection(.enabled)
                     }
-                    if (message.tokens_count==0){
+                    if message.tokens_count == 0 {
                         Text(String(
-                            format: NSLocalizedString("message.stats.timeAndSpeed", comment: "Статистика генерации: время и скорость, токенов/сек"),
+                            format: NSLocalizedString("message.stats.timeAndSpeed", comment: ""),
                             totalSecond,
                             message.tok_sec
                         ))
-                            .font(.footnote)
-                            .foregroundColor(Color.gray)
-                    }else{
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                    } else {
                         Text(String(
-                            format: NSLocalizedString("message.stats.tokensTimeSpeed", comment: "Статистика генерации: количество токенов, время и скорость"),
+                            format: NSLocalizedString("message.stats.tokensTimeSpeed", comment: ""),
                             message.tokens_count,
                             totalSecond,
                             message.tok_sec
                         ))
-                            .font(.footnote)
-                            .foregroundColor(Color.gray)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
                     }
-                }.textSelection(.enabled)
+                }
             }
         }
+    }
+
+    private var isSpeakingThisMessage: Bool {
+        voiceManager.isSpeaking && voiceManager.speakingMessageID == message.id
     }
 
     var body: some View {
         HStack {
             if message.sender == .user {
-                Spacer()
+                Spacer(minLength: 36)
             }
 
-            VStack(alignment: .leading, spacing: 6.0) {
+            VStack(alignment: message.sender == .user ? .trailing : .leading, spacing: 4) {
                 SenderView(sender: message.sender)
-                MessageContentView(message: message, 
-                                   chatStyle: $chatStyle,
-                                   status:$status,
-                                   sender: message.sender)
-                    .padding(12.0)
-                    .background(Color.secondary.opacity(0.2))
-                    .cornerRadius(12.0)
-                
-                // Кнопки «Копировать» — только для готовых ответов LLM
+
+                MessageContentView(
+                    message: message,
+                    chatStyle: $chatStyle,
+                    status: $status,
+                    sender: message.sender
+                )
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(message.sender == .user ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.13))
+                )
+
                 if message.sender == .system {
                     if case .predicted = message.state {
                         HStack(spacing: 14) {
+                            speakButton
                             copyAllButton
                             if !codeBlocks.isEmpty {
                                 copyCodeButton
                             }
                             Spacer()
                         }
+                        .padding(.top, 2)
                     }
                 }
             }
 
-            if message.sender == .system {
-                Spacer()
+            if message.sender != .user {
+                Spacer(minLength: 24)
             }
         }
     }
-    
-    // MARK: - Блоки кода в тексте сообщения
-    
-    /// Все блоки ```...``` из Markdown-текста, склеенные построчно.
-    /// Строку с указанием языка (```swift, ```python) пропускает.
+
     private var codeBlocks: [String] {
         MessageView.extractCodeBlocks(from: message.text)
     }
-    
-    // MARK: - Кнопки копирования
-    
+
+    private var speakButton: some View {
+        Button {
+            voiceManager.toggleSpeak(text: message.text, messageID: message.id)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isSpeakingThisMessage ? "stop.circle.fill" : "speaker.wave.2")
+                    .font(.footnote)
+                    .foregroundColor(isSpeakingThisMessage ? .accentColor : .secondary)
+                Text(LocalizedStringKey(isSpeakingThisMessage ? "message.voice.stop" : "message.voice.speak"))
+                    .font(.caption2)
+                    .foregroundColor(isSpeakingThisMessage ? .accentColor : .secondary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var copyAllButton: some View {
         Button {
             copyToClipboard(message.text)
@@ -203,16 +218,14 @@ struct MessageView: View {
                 Image(systemName: copiedAll ? "checkmark" : "doc.on.doc")
                     .font(.footnote)
                     .foregroundColor(copiedAll ? .green : .secondary)
-                Text(LocalizedStringKey(copiedAll
-                                        ? "message.copied.all"
-                                        : "message.copy.all"))
+                Text(LocalizedStringKey(copiedAll ? "message.copied.all" : "message.copy.all"))
                     .font(.caption2)
                     .foregroundColor(copiedAll ? .green : .secondary)
             }
         }
         .buttonStyle(.plain)
     }
-    
+
     private var copyCodeButton: some View {
         Button {
             let code = codeBlocks.joined(separator: "\n\n")
@@ -230,18 +243,14 @@ struct MessageView: View {
                 Image(systemName: copiedCode ? "checkmark" : "chevron.left.forwardslash.chevron.right")
                     .font(.footnote)
                     .foregroundColor(copiedCode ? .green : .secondary)
-                Text(LocalizedStringKey(copiedCode
-                                        ? "message.copied.code"
-                                        : "message.copy.code"))
+                Text(LocalizedStringKey(copiedCode ? "message.copied.code" : "message.copy.code"))
                     .font(.caption2)
                     .foregroundColor(copiedCode ? .green : .secondary)
             }
         }
         .buttonStyle(.plain)
     }
-    
-    // MARK: - Буфер обмена
-    
+
     private func copyToClipboard(_ text: String) {
 #if os(macOS)
         let pb = NSPasteboard.general
@@ -251,29 +260,23 @@ struct MessageView: View {
         UIPasteboard.general.string = text
 #endif
     }
-    
-    // MARK: - Разбор блоков кода
-    
-    /// Возвращает содержимое всех блоков ```...``` из текста.
-    /// Строку с указанием языка (```swift, ```python и т.п.) пропускает.
+
     static func extractCodeBlocks(from text: String) -> [String] {
         var blocks: [String] = []
         let lines = text.components(separatedBy: "\n")
         var inCode = false
         var current: [String] = []
-        
+
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") {
                 if inCode {
-                    // Закрывающая ```
                     if !current.isEmpty {
                         blocks.append(current.joined(separator: "\n"))
                     }
                     current = []
                     inCode = false
                 } else {
-                    // Открывающая ```
                     inCode = true
                     current = []
                 }
@@ -281,23 +284,11 @@ struct MessageView: View {
                 current.append(line)
             }
         }
-        
-        // Если блок не был закрыт — всё равно добавим
+
         if inCode && !current.isEmpty {
             blocks.append(current.joined(separator: "\n"))
         }
-        
+
         return blocks
     }
 }
-
-// struct MessageView_Previews: PreviewProvider {
-//     static var previews: some View {
-//         VStack {
-//             MessageView(message: Message(sender: .user, state: .none, text: "none", tok_sec: 0))
-//             MessageView(message: Message(sender: .user, state: .error, text: "error", tok_sec: 0))
-//             MessageView(message: Message(sender: .user, state: .predicting, text: "predicting", tok_sec: 0))
-//             MessageView(message: Message(sender: .user, state: .predicted(totalSecond: 3.1415), text: "predicted", tok_sec: 0))
-//         }
-//     }
-// }
