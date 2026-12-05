@@ -15,7 +15,7 @@ struct SettingInfoButton: View {
             isPresented.toggle()
         } label: {
             Image(systemName: "info.circle")
-                .foregroundColor(.secondary)
+                .foregroundColor(.accentColor)
         }
         .buttonStyle(.borderless)
         .popover(isPresented: $isPresented) {
