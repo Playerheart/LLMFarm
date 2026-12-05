@@ -15,6 +15,7 @@ struct SettingInfoButton: View {
             isPresented.toggle()
         } label: {
             Image(systemName: "info.circle")
+                .font(.subheadline)
                 .foregroundColor(.accentColor)
         }
         .buttonStyle(.borderless)
@@ -53,63 +54,69 @@ struct PredictionSettingsView: View {
     private let kvCacheTypes = ["F16", "Q8_0", "Q4_0"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
                 Text("prediction.threads")
+                    .fixedSize(horizontal: false, vertical: true)
                 SettingInfoButton(titleKey: "prediction.threads", descriptionKey: "prediction.threads.desc")
-                Spacer()
+                Spacer(minLength: 8)
                 TextField("0", value: $numberOfThreads, formatter: NumberFormatter())
                     .keyboardType(.numberPad)
-                    .frame(width: 70)
+                    .frame(width: 76)
                     .multilineTextAlignment(.trailing)
                     .textFieldStyle(.roundedBorder)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Text("prediction.context")
+                    .fixedSize(horizontal: false, vertical: true)
                 SettingInfoButton(titleKey: "prediction.context", descriptionKey: "prediction.context.desc")
-                Spacer()
+                Spacer(minLength: 8)
                 TextField("4096", value: $model_context, formatter: NumberFormatter())
                     .keyboardType(.numberPad)
-                    .frame(width: 80)
+                    .frame(width: 84)
                     .multilineTextAlignment(.trailing)
                     .textFieldStyle(.roundedBorder)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Text("prediction.batchSize")
+                    .fixedSize(horizontal: false, vertical: true)
                 SettingInfoButton(titleKey: "prediction.batchSize", descriptionKey: "prediction.batchSize.desc")
-                Spacer()
+                Spacer(minLength: 8)
                 TextField("512", value: $model_n_batch, formatter: NumberFormatter())
                     .keyboardType(.numberPad)
-                    .frame(width: 80)
+                    .frame(width: 84)
                     .multilineTextAlignment(.trailing)
                     .textFieldStyle(.roundedBorder)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Text("prediction.predictCount")
+                    .fixedSize(horizontal: false, vertical: true)
                 SettingInfoButton(titleKey: "prediction.predictCount", descriptionKey: "prediction.predictCount.desc")
-                Spacer()
+                Spacer(minLength: 8)
                 TextField("0", value: $n_predict, formatter: NumberFormatter())
                     .keyboardType(.numberPad)
-                    .frame(width: 80)
+                    .frame(width: 84)
                     .multilineTextAlignment(.trailing)
                     .textFieldStyle(.roundedBorder)
             }
 
-            HStack {
-                Text("prediction.kvCache")
-                SettingInfoButton(titleKey: "prediction.kvCache", descriptionKey: "prediction.kvCache.desc")
-                Spacer()
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text("prediction.kvCache")
+                    SettingInfoButton(titleKey: "prediction.kvCache", descriptionKey: "prediction.kvCache.desc")
+                }
                 Picker("", selection: $kv_cache_type) {
                     ForEach(kvCacheTypes, id: \.self) { type in
                         Text(type).tag(type)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 190)
             }
+
+            Divider()
 
             Toggle(isOn: $use_metal) {
                 HStack(spacing: 6) {
@@ -150,6 +157,6 @@ struct PredictionSettingsView: View {
             }
             #endif
         }
-        .padding(.vertical, 4)
+        .padding(6)
     }
 }
