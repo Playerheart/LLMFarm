@@ -390,7 +390,7 @@ struct ChatSettingsView: View {
                     }
             }
 
-            VStack {
+            VStack(spacing: 8) {
                 SettingsHeaderView(
                     add_chat_dialog: $add_chat_dialog,
                     edit_chat_dialog: $edit_chat_dialog,
@@ -404,7 +404,7 @@ struct ChatSettingsView: View {
                         }
                     } : nil
                 )
-                .padding([.leading, .trailing], 8)
+                .padding(.horizontal, 12)
 
                 if !showAdvancedSettings {
                     ScrollView {
@@ -498,46 +498,50 @@ struct ChatSettingsView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
                     }
                     .scrollDismissesKeyboard(.interactively)
                 } else {
-                    switch tabIndex {
-                    case 0:
-                        ScrollView {
-                            GroupBox(label: Text("chatSettings.section.prediction")) {
-                                PredictionSettingsView(
-                                    model_context: $model_context,
-                                    model_n_batch: $model_n_batch,
-                                    n_predict: $n_predict,
-                                    numberOfThreads: $numberOfThreads,
-                                    use_metal: $use_metal,
-                                    use_clip_metal: $use_clip_metal,
-                                    mlock: $mlock,
-                                    mmap: $mmap,
-                                    flash_attn: $flash_attn,
-                                    kv_cache_type: $kv_cache_type,
-                                    model_inference: $model_inference,
-                                    model_inference_inner: $model_inference_inner,
-                                    has_clip: $has_clip
-                                )
+                    Group {
+                        switch tabIndex {
+                        case 0:
+                            ScrollView {
+                                GroupBox(label: Text("chatSettings.section.prediction")) {
+                                    PredictionSettingsView(
+                                        model_context: $model_context,
+                                        model_n_batch: $model_n_batch,
+                                        n_predict: $n_predict,
+                                        numberOfThreads: $numberOfThreads,
+                                        use_metal: $use_metal,
+                                        use_clip_metal: $use_clip_metal,
+                                        mlock: $mlock,
+                                        mmap: $mmap,
+                                        flash_attn: $flash_attn,
+                                        kv_cache_type: $kv_cache_type,
+                                        model_inference: $model_inference,
+                                        model_inference_inner: $model_inference_inner,
+                                        has_clip: $has_clip
+                                    )
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 12)
                             }
-                        }
-                        .scrollDismissesKeyboard(.interactively)
-                    case 1:
-                        PromptSettingsView(
-                            prompt_format: $prompt_format,
-                            warm_prompt: $warm_prompt,
-                            skip_tokens: $skip_tokens,
-                            reverse_prompt: $reverse_prompt,
-                            add_bos_token: $add_bos_token,
-                            add_eos_token: $add_eos_token,
-                            parse_special_tokens: $parse_special_tokens,
-                            auto_chat_template: $auto_chat_template,
-                            model_inference: $model_inference
-                        )
-                    case 2:
-                        GroupBox(label: Text("chatSettings.section.sampling")) {
+                            .scrollDismissesKeyboard(.interactively)
+                        case 1:
+                            PromptSettingsView(
+                                prompt_format: $prompt_format,
+                                warm_prompt: $warm_prompt,
+                                skip_tokens: $skip_tokens,
+                                reverse_prompt: $reverse_prompt,
+                                add_bos_token: $add_bos_token,
+                                add_eos_token: $add_eos_token,
+                                parse_special_tokens: $parse_special_tokens,
+                                auto_chat_template: $auto_chat_template,
+                                model_inference: $model_inference
+                            )
+                            .padding(.horizontal, 10)
+                        case 2:
                             SamplingSettingsView(
                                 model_sampling: $model_sampling,
                                 model_samplings: $model_samplings,
@@ -556,48 +560,48 @@ struct ChatSettingsView: View {
                                 model_inference: $model_inference,
                                 grammars_previews: $grammars_previews
                             )
-                        }
-                    case 4:
-                        RagSettingsView(
-                            ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
-                            chunkSize: $chunkSize,
-                            chunkOverlap: $chunkOverlap,
-                            currentModel: $currentModel,
-                            comparisonAlgorithm: $comparisonAlgorithm,
-                            chunkMethod: $chunkMethod,
-                            ragTop: $ragTop
-                        )
-                    case 5:
-                        DocsView(
-                            docsDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name) + "/docs",
-                            ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
-                            chunkSize: $chunkSize,
-                            chunkOverlap: $chunkOverlap,
-                            currentModel: $currentModel,
-                            comparisonAlgorithm: $comparisonAlgorithm,
-                            chunkMethod: $chunkMethod
-                        )
-                    default:
-                        ScrollView {
-                            GroupBox(label: Text("chatSettings.section.other")) {
-                                AdditionalSettingsView(
-                                    save_load_state: $save_load_state,
-                                    save_as_template_name: $save_as_template_name,
-                                    chat_style: $chat_style,
-                                    chat_styles: $chat_styles,
-                                    get_chat_options_dict: get_chat_options_dict,
-                                    refresh_templates: refresh_templates
-                                )
+                            .padding(.horizontal, 10)
+                        case 4:
+                            RagSettingsView(
+                                ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
+                                chunkSize: $chunkSize,
+                                chunkOverlap: $chunkOverlap,
+                                currentModel: $currentModel,
+                                comparisonAlgorithm: $comparisonAlgorithm,
+                                chunkMethod: $chunkMethod,
+                                ragTop: $ragTop
+                            )
+                            .padding(.horizontal, 10)
+                        case 5:
+                            DocsView(
+                                docsDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name) + "/docs",
+                                ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
+                                chunkSize: $chunkSize,
+                                chunkOverlap: $chunkOverlap,
+                                currentModel: $currentModel,
+                                comparisonAlgorithm: $comparisonAlgorithm,
+                                chunkMethod: $chunkMethod
+                            )
+                            .padding(.horizontal, 10)
+                        default:
+                            ScrollView {
+                                GroupBox(label: Text("chatSettings.section.other")) {
+                                    AdditionalSettingsView(
+                                        save_load_state: $save_load_state,
+                                        save_as_template_name: $save_as_template_name,
+                                        chat_style: $chat_style,
+                                        chat_styles: $chat_styles,
+                                        get_chat_options_dict: get_chat_options_dict,
+                                        refresh_templates: refresh_templates
+                                    )
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 12)
                             }
+                            .scrollDismissesKeyboard(.interactively)
                         }
-                        .scrollDismissesKeyboard(.interactively)
                     }
                 }
-            }
-            .padding([.leading, .trailing], 5)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                dismissKeyboard()
             }
             #if os(macOS)
             .padding(.top, topSafeAreaInset())
