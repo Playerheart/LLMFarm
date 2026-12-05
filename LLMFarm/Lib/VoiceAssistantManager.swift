@@ -143,7 +143,7 @@ final class VoiceAssistantManager: NSObject, ObservableObject, AVSpeechSynthesiz
         #endif
     }
 
-    // MARK: - Text-to-Speech (Озвучивание ответов)
+    // MARK: - Text-to-Speech (Озвучивание ответов даже в беззвучном режиме)
 
     func toggleSpeak(text: String, messageID: UUID) {
         if isSpeaking && speakingMessageID == messageID {
@@ -161,21 +161,31 @@ final class VoiceAssistantManager: NSObject, ObservableObject, AVSpeechSynthesiz
 
         let cleanText = text
             .replacingOccurrences(of: "```[\\s\\S]*?```", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "[#*`_>]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "[#*`_>•]", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !cleanText.isEmpty else { return }
 
         #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? session.setActive(true)
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.duckOthers])
+            try session.setActive(true)
+        } catch {
+            print("AVAudioSession playback error: \(error.localizedDescription)")
+        }
         #endif
 
         let utterance = AVSpeechUtterance(string: cleanText)
         let isCyrillic = cleanText.range(of: "[А-Яа-яЁё]", options: .regularExpression) != nil
-        utterance.voice = AVSpeechSynthesisVoice(language: isCyrillic ? "ru-RU" : "en-US")
+        let targetLang = isCyrillic ? "ru-RU" : "en-US"
+        if let preferredVoice = AVSpeechSynthesisVoice(language: targetLang) {
+            utterance.voice = preferredVoice
+        } else {
+            utterance.voice = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language.hasPrefix(isCyrillic ? "ru" : "en") })
+        }
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        utterance.volume = 1.0
 
         speakingMessageID = messageID
         isSpeaking = true
@@ -197,7 +207,7 @@ final class VoiceAssistantManager: NSObject, ObservableObject, AVSpeechSynthesiz
         }
     }
 
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechSynthesizer) {
         Task { @MainActor in
             self.isSpeaking = false
             self.speakingMessageID = nil
