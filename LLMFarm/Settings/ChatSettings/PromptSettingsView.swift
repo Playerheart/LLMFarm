@@ -1,3 +1,8 @@
+//
+//  LLMFarm/Settings/ChatSettings/PromptSettingsView.swift
+//  LLMFarm
+//
+
 import SwiftUI
 
 struct PromptSettingsView: View {
@@ -15,17 +20,18 @@ struct PromptSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                GroupBox(label: Text("GGUF Metadata Template")) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Toggle("Auto-detect Chat Template from GGUF", isOn: $auto_chat_template)
-                        Text("Использует встроенный шаблон чата из метаданных .gguf файла вместо ручного формата ниже.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 4)
+                GroupBox(label: HStack {
+                    Text("promptSettings.autoTemplate.title")
+                    SettingInfoButton(titleKey: "promptSettings.autoTemplate.title", descriptionKey: "promptSettings.autoTemplate.desc")
+                }) {
+                    Toggle("promptSettings.autoTemplate.toggle", isOn: $auto_chat_template)
+                        .padding(.vertical, 4)
                 }
 
-                GroupBox(label: Text("chatSettings.prompt.format")) {
+                GroupBox(label: HStack {
+                    Text("promptSettings.section.format")
+                    SettingInfoButton(titleKey: "promptSettings.section.format", descriptionKey: "promptSettings.section.format.desc")
+                }) {
                     VStack(alignment: .leading, spacing: 8) {
                         TextEditor(text: $prompt_format)
                             .frame(minHeight: 110)
@@ -34,7 +40,8 @@ struct PromptSettingsView: View {
                             .opacity(auto_chat_template ? 0.5 : 1.0)
 
                         HStack {
-                            Text("Reverse Prompt")
+                            Text("promptSettings.reversePrompts")
+                            SettingInfoButton(titleKey: "promptSettings.reversePrompts", descriptionKey: "promptSettings.reversePrompts.desc")
                             Spacer()
                             TextField("<|im_end|>", text: $reverse_prompt)
                                 .textFieldStyle(.roundedBorder)
@@ -42,7 +49,8 @@ struct PromptSettingsView: View {
                         }
 
                         HStack {
-                            Text("Skip Tokens")
+                            Text("promptSettings.skipTokens")
+                            SettingInfoButton(titleKey: "promptSettings.skipTokens", descriptionKey: "promptSettings.skipTokens.desc")
                             Spacer()
                             TextField("<|im_start|>", text: $skip_tokens)
                                 .textFieldStyle(.roundedBorder)
@@ -52,16 +60,32 @@ struct PromptSettingsView: View {
                     .padding(.vertical, 4)
                 }
 
-                GroupBox(label: Text("chatSettings.prompt.tokens")) {
+                GroupBox(label: Text("promptSettings.section.options")) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Add BOS Token", isOn: $add_bos_token)
-                        Toggle("Add EOS Token", isOn: $add_eos_token)
-                        Toggle("Parse Special Tokens", isOn: $parse_special_tokens)
+                        Toggle(isOn: $add_bos_token) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.bos")
+                                SettingInfoButton(titleKey: "promptSettings.bos", descriptionKey: "promptSettings.bos.desc")
+                            }
+                        }
+                        Toggle(isOn: $add_eos_token) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.eos")
+                                SettingInfoButton(titleKey: "promptSettings.eos", descriptionKey: "promptSettings.eos.desc")
+                            }
+                        }
+                        Toggle(isOn: $parse_special_tokens) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.parseSpecial")
+                                SettingInfoButton(titleKey: "promptSettings.parseSpecial", descriptionKey: "promptSettings.parseSpecial.desc")
+                            }
+                        }
                     }
                     .padding(.vertical, 4)
                 }
             }
             .padding(.vertical, 4)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 }
