@@ -1,3 +1,8 @@
+//
+//  LLMFarm/Settings/ChatSettings/ChatSettingsView.swift
+//  LLMFarm
+//
+
 import SwiftUI
 import UniformTypeIdentifiers
 import SimilaritySearchKit
@@ -16,8 +21,17 @@ struct ChatSettingsView: View {
     @State private var model_not_selected_alert = false
 
     @State private var chat_title: String = ""
-    @State private var chat_icon: String = "ava0"
-    @State private var chat_icons = ["ava0","ava1","ava2","ava3","ava4","ava5","ava6","ava7"]
+    @State private var chat_icon: String = "bubble.left.and.bubble.right.fill"
+    @State private var chat_icons = [
+        "bubble.left.and.bubble.right.fill",
+        "cpu.fill",
+        "sparkles",
+        "doc.text.magnifyingglass",
+        "chevron.left.forwardslash.chevron.right",
+        "brain.head.profile",
+        "waveform",
+        "lightbulb.fill"
+    ]
     @State private var model_inferences = ["llama"]
     @State private var ggjt_v3_inferences = ["gptneox", "gpt2", "replit", "starcoder"]
     @State private var model_inference = "llama"
@@ -42,7 +56,7 @@ struct ChatSettingsView: View {
     @State private var has_lora: Bool = false
     @State private var has_clip: Bool = false
 
-    @State private var model_context: Int32 = 2048
+    @State private var model_context: Int32 = ModelPresetDetector.deviceContextLength()
     @State private var model_n_batch: Int32 = 512
     @State private var n_predict: Int32 = 0
     @State private var numberOfThreads: Int32 = 0
@@ -60,14 +74,14 @@ struct ChatSettingsView: View {
     @State private var add_bos_token: Bool = true
     @State private var add_eos_token: Bool = false
     @State private var parse_special_tokens: Bool = true
-    @State private var auto_chat_template: Bool = false
+    @State private var auto_chat_template: Bool = true
 
-    @State private var model_temp: Float = 0.7
-    @State private var model_top_k: Int32 = 40
-    @State private var model_top_p: Float = 0.95
-    @State private var model_min_p: Float = 0.05
+    @State private var model_temp: Float = 0.45
+    @State private var model_top_k: Int32 = 30
+    @State private var model_top_p: Float = 0.85
+    @State private var model_min_p: Float = 0.08
     @State private var model_repeat_last_n: Int32 = 64
-    @State private var model_repeat_penalty: Float = 1.1
+    @State private var model_repeat_penalty: Float = 1.08
     @State private var mirostat: Int32 = 0
     @State private var mirostat_tau: Float = 5.0
     @State private var mirostat_eta: Float = 0.1
@@ -91,6 +105,8 @@ struct ChatSettingsView: View {
     @State private var chunkMethod: TextSplitterType = .recursive
 
     @State private var tabIndex = 0
+    @State private var showAdvancedSettings: Bool = false
+
     #if arch(x86_64)
     var hardware_arch = "x86_64"
     #else
@@ -147,13 +163,11 @@ struct ChatSettingsView: View {
         }
         if let val = chat_config["use_metal"] as? Bool { self._use_metal = State(initialValue: val) }
         if let val = chat_config["use_clip_metal"] as? Bool { self._use_clip_metal = State(initialValue: val) }
-        if let val = chat_config["mlock"] as? Bool {
-            #if os(iOS)
-            self._mlock = State(initialValue: false)
-            #else
-            self._mlock = State(initialValue: val)
-            #endif
-        }
+        #if os(iOS)
+        self._mlock = State(initialValue: false)
+        #else
+        if let val = chat_config["mlock"] as? Bool { self._mlock = State(initialValue: val) }
+        #endif
         if let val = chat_config["mmap"] as? Bool { self._mmap = State(initialValue: val) }
         if let val = chat_config["flash_attn"] as? Bool { self._flash_attn = State(initialValue: val) }
         if let val = chat_config["kv_cache_type"] as? String { self._kv_cache_type = State(initialValue: val) }
@@ -211,12 +225,41 @@ struct ChatSettingsView: View {
         }
     }
 
+    private func applyDetectedPreset(for fileName: String) {
+        guard !fileName.isEmpty, fileName != "Select model" else { return }
+        let preset = ModelPresetDetector.detect(from: fileName)
+        chat_settings_template.template_name = preset.familyName
+        prompt_format = preset.promptFormat
+        reverse_prompt = preset.reversePrompt
+        skip_tokens = preset.skipTokens
+        add_bos_token = preset.addBosToken
+        add_eos_token = preset.addEosToken
+        parse_special_tokens = preset.parseSpecialTokens
+        auto_chat_template = preset.autoChatTemplate
+        model_temp = preset.temp
+        model_top_k = preset.topK
+        model_top_p = preset.topP
+        model_min_p = preset.minP
+        model_repeat_penalty = preset.repeatPenalty
+        model_repeat_last_n = preset.repeatLastN
+        mirostat = preset.mirostat
+        model_sampling = "temperature"
+        model_context = preset.recommendedContext
+        kv_cache_type = preset.kvCacheType
+        use_metal = hardware_arch == "x86_64" ? false : true
+        flash_attn = true
+        mmap = true
+        #if os(iOS)
+        mlock = false
+        #endif
+    }
+
     func apply_setting_template(template: ChatSettingsTemplate) {
         if template.template_name == "Custom" { return }
         model_inference = template.inference
         model_inference_inner = template.inference
         prompt_format = template.prompt_format
-        model_context = template.context
+        model_context = ModelPresetDetector.deviceContextLength()
         model_n_batch = template.n_batch
         model_temp = template.temp
         model_top_k = template.top_k
@@ -227,9 +270,8 @@ struct ChatSettingsView: View {
         reverse_prompt = template.reverse_prompt
         use_metal = hardware_arch == "x86_64" ? false : template.use_metal
         use_clip_metal = template.use_clip_metal
-        mirostat = template.mirostat
-        mirostat_tau = template.mirostat_tau
-        mirostat_eta = template.mirostat_eta
+        mirostat = 0
+        model_sampling = "temperature"
         grammar = template.grammar
         numberOfThreads = template.numberOfThreads
         add_bos_token = template.add_bos_token
@@ -247,7 +289,7 @@ struct ChatSettingsView: View {
         flash_attn = template.flash_attn
         kv_cache_type = template.kv_cache_type
         skip_tokens = template.skip_tokens
-        run_after_delay(delay: 1200, function: { applying_template = false })
+        run_after_delay(delay: 1200) { applying_template = false }
     }
 
     func get_chat_options_dict(is_template: Bool = false) -> Dictionary<String, Any> {
@@ -333,133 +375,235 @@ struct ChatSettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ChatSettingTabs(index: $tabIndex, edit_chat_dialog: $edit_chat_dialog)
-                .edgesIgnoringSafeArea(.all)
+            if showAdvancedSettings {
+                ChatSettingTabs(index: $tabIndex, edit_chat_dialog: $edit_chat_dialog)
+                    .edgesIgnoringSafeArea(.all)
+            }
 
             VStack {
-                SettingsHeaderView(add_chat_dialog: $add_chat_dialog,
-                                   edit_chat_dialog: $edit_chat_dialog,
-                                   model_title: $chat_title,
-                                   model_not_selected_alert: $model_not_selected_alert,
-                                   save_chat_settings: save_chat_settings)
-                    .padding([.leading, .trailing], 8)
+                SettingsHeaderView(
+                    add_chat_dialog: $add_chat_dialog,
+                    edit_chat_dialog: $edit_chat_dialog,
+                    model_title: $chat_title,
+                    model_not_selected_alert: $model_not_selected_alert,
+                    save_chat_settings: save_chat_settings
+                )
+                .padding([.leading, .trailing], 8)
 
-                switch tabIndex {
-                case 0:
+                if !showAdvancedSettings {
                     ScrollView {
-                        GroupBox(label: Text("chatSettings.section.basic")) {
-                            BasicSettingsView(chat_title: $chat_title,
-                                              model_icon: $chat_icon,
-                                              model_icons: $chat_icons,
-                                              model_inferences: $model_inferences,
-                                              ggjt_v3_inferences: $ggjt_v3_inferences,
-                                              model_inference: $model_inference,
-                                              ggjt_v3_inference: $ggjt_v3_inference,
-                                              model_inference_inner: $model_inference_inner,
-                                              model_settings_template: $chat_settings_template,
-                                              model_setting_templates: $chat_setting_templates,
-                                              applying_template: $applying_template,
-                                              apply_setting_template: apply_setting_template)
+                        VStack(spacing: 12) {
+                            GroupBox(label: Text("chatSettings.section.basic")) {
+                                BasicSettingsView(
+                                    chat_title: $chat_title,
+                                    model_icon: $chat_icon,
+                                    model_icons: $chat_icons,
+                                    model_inferences: $model_inferences,
+                                    ggjt_v3_inferences: $ggjt_v3_inferences,
+                                    model_inference: $model_inference,
+                                    ggjt_v3_inference: $ggjt_v3_inference,
+                                    model_inference_inner: $model_inference_inner,
+                                    model_settings_template: $chat_settings_template,
+                                    model_setting_templates: $chat_setting_templates,
+                                    applying_template: $applying_template,
+                                    apply_setting_template: apply_setting_template
+                                )
+                            }
+
+                            GroupBox(label: Text("chatSettings.section.model")) {
+                                ModelSettingsView(
+                                    model_file_url: $model_file_url,
+                                    model_file_path: $model_file_path,
+                                    model_title: $chat_title,
+                                    clip_model_file_url: $clip_model_file_url,
+                                    clip_model_file_path: $clip_model_file_path,
+                                    clip_model_title: $clip_model_title,
+                                    lora_file_url: $lora_file_url,
+                                    lora_file_path: $lora_file_path,
+                                    lora_title: $lora_title,
+                                    lora_file_scale: $lora_file_scale,
+                                    add_chat_dialog: $add_chat_dialog,
+                                    edit_chat_dialog: $edit_chat_dialog,
+                                    toggleSettings: $toggleSettings,
+                                    models_previews: $models_previews,
+                                    loras_previews: $loras_previews,
+                                    has_lora: $has_lora,
+                                    has_clip: $has_clip
+                                )
+                            }
+                            .onChange(of: model_file_path) { newModel in
+                                applyDetectedPreset(for: newModel)
+                            }
+
+                            GroupBox(label: Text("chatSettings.autoSummary.title")) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text("prediction.context")
+                                        Spacer()
+                                        Text("\(model_context) tokens")
+                                            .foregroundColor(.secondary)
+                                            .monospacedDigit()
+                                    }
+                                    HStack {
+                                        Text("chatSettings.autoSummary.preset")
+                                        Spacer()
+                                        Text(chat_settings_template.template_name)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    HStack {
+                                        Text("chatSettings.autoSummary.precision")
+                                        Spacer()
+                                        Text("Temp \(String(format: "%.2f", model_temp)) • Min-P \(String(format: "%.2f", model_min_p))")
+                                            .foregroundColor(.secondary)
+                                            .monospacedDigit()
+                                    }
+                                }
+                                .font(.footnote)
+                                .padding(.vertical, 4)
+                            }
+
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    showAdvancedSettings = true
+                                }
+                            } label: {
+                                HStack {
+                                    Image(systemName: "gearshape.2")
+                                    Text("chatSettings.advanced.open")
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                }
+                                .padding()
+                                .background(Color.secondary.opacity(0.12))
+                                .cornerRadius(12)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        GroupBox(label: Text("chatSettings.section.model")) {
-                            ModelSettingsView(model_file_url: $model_file_url,
-                                              model_file_path: $model_file_path,
-                                              model_title: $chat_title,
-                                              clip_model_file_url: $clip_model_file_url,
-                                              clip_model_file_path: $clip_model_file_path,
-                                              clip_model_title: $clip_model_title,
-                                              lora_file_url: $lora_file_url,
-                                              lora_file_path: $lora_file_path,
-                                              lora_title: $lora_title,
-                                              lora_file_scale: $lora_file_scale,
-                                              add_chat_dialog: $add_chat_dialog,
-                                              edit_chat_dialog: $edit_chat_dialog,
-                                              toggleSettings: $toggleSettings,
-                                              models_previews: $models_previews,
-                                              loras_previews: $loras_previews,
-                                              has_lora: $has_lora,
-                                              has_clip: $has_clip)
-                        }
-                        GroupBox(label: Text("chatSettings.section.prediction")) {
-                            PredictionSettingsView(model_context: $model_context,
-                                                   model_n_batch: $model_n_batch,
-                                                   n_predict: $n_predict,
-                                                   numberOfThreads: $numberOfThreads,
-                                                   use_metal: $use_metal,
-                                                   use_clip_metal: $use_clip_metal,
-                                                   mlock: $mlock,
-                                                   mmap: $mmap,
-                                                   flash_attn: $flash_attn,
-                                                   kv_cache_type: $kv_cache_type,
-                                                   model_inference: $model_inference,
-                                                   model_inference_inner: $model_inference_inner,
-                                                   has_clip: $has_clip)
-                        }
+                        .padding(.horizontal, 4)
                     }
-                case 1:
-                    PromptSettingsView(prompt_format: $prompt_format,
-                                       warm_prompt: $warm_prompt,
-                                       skip_tokens: $skip_tokens,
-                                       reverse_prompt: $reverse_prompt,
-                                       add_bos_token: $add_bos_token,
-                                       add_eos_token: $add_eos_token,
-                                       parse_special_tokens: $parse_special_tokens,
-                                       auto_chat_template: $auto_chat_template,
-                                       model_inference: $model_inference)
-                case 2:
-                    GroupBox(label: Text("chatSettings.section.sampling")) {
-                        SamplingSettingsView(model_sampling: $model_sampling,
-                                             model_samplings: $model_samplings,
-                                             model_temp: $model_temp,
-                                             model_top_k: $model_top_k,
-                                             model_top_p: $model_top_p,
-                                             model_min_p: $model_min_p,
-                                             model_repeat_last_n: $model_repeat_last_n,
-                                             model_repeat_penalty: $model_repeat_penalty,
-                                             mirostat: $mirostat,
-                                             mirostat_tau: $mirostat_tau,
-                                             mirostat_eta: $mirostat_eta,
-                                             tfs_z: $tfs_z,
-                                             typical_p: $typical_p,
-                                             grammar: $grammar,
-                                             model_inference: $model_inference,
-                                             grammars_previews: $grammars_previews)
+                    .scrollDismissesKeyboard(.interactively)
+                } else {
+                    HStack {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showAdvancedSettings = false
+                            }
+                        } label: {
+                            Label("chatSettings.advanced.back", systemImage: "chevron.left")
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.borderless)
+                        Spacer()
                     }
-                case 4:
-                    RagSettingsView(ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
-                                    chunkSize: $chunkSize,
-                                    chunkOverlap: $chunkOverlap,
-                                    currentModel: $currentModel,
-                                    comparisonAlgorithm: $comparisonAlgorithm,
-                                    chunkMethod: $chunkMethod,
-                                    ragTop: $ragTop)
-                case 5:
-                    DocsView(docsDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name) + "/docs",
-                             ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
-                             chunkSize: $chunkSize,
-                             chunkOverlap: $chunkOverlap,
-                             currentModel: $currentModel,
-                             comparisonAlgorithm: $comparisonAlgorithm,
-                             chunkMethod: $chunkMethod)
-                default:
-                    GroupBox(label: Text("chatSettings.section.other")) {
-                        AdditionalSettingsView(save_load_state: $save_load_state,
-                                               save_as_template_name: $save_as_template_name,
-                                               chat_style: $chat_style,
-                                               chat_styles: $chat_styles,
-                                               get_chat_options_dict: get_chat_options_dict,
-                                               refresh_templates: refresh_templates)
+                    .padding(.horizontal, 8)
+
+                    switch tabIndex {
+                    case 0:
+                        ScrollView {
+                            GroupBox(label: Text("chatSettings.section.prediction")) {
+                                PredictionSettingsView(
+                                    model_context: $model_context,
+                                    model_n_batch: $model_n_batch,
+                                    n_predict: $n_predict,
+                                    numberOfThreads: $numberOfThreads,
+                                    use_metal: $use_metal,
+                                    use_clip_metal: $use_clip_metal,
+                                    mlock: $mlock,
+                                    mmap: $mmap,
+                                    flash_attn: $flash_attn,
+                                    kv_cache_type: $kv_cache_type,
+                                    model_inference: $model_inference,
+                                    model_inference_inner: $model_inference_inner,
+                                    has_clip: $has_clip
+                                )
+                            }
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                    case 1:
+                        PromptSettingsView(
+                            prompt_format: $prompt_format,
+                            warm_prompt: $warm_prompt,
+                            skip_tokens: $skip_tokens,
+                            reverse_prompt: $reverse_prompt,
+                            add_bos_token: $add_bos_token,
+                            add_eos_token: $add_eos_token,
+                            parse_special_tokens: $parse_special_tokens,
+                            auto_chat_template: $auto_chat_template,
+                            model_inference: $model_inference
+                        )
+                    case 2:
+                        GroupBox(label: Text("chatSettings.section.sampling")) {
+                            SamplingSettingsView(
+                                model_sampling: $model_sampling,
+                                model_samplings: $model_samplings,
+                                model_temp: $model_temp,
+                                model_top_k: $model_top_k,
+                                model_top_p: $model_top_p,
+                                model_min_p: $model_min_p,
+                                model_repeat_last_n: $model_repeat_last_n,
+                                model_repeat_penalty: $model_repeat_penalty,
+                                mirostat: $mirostat,
+                                mirostat_tau: $mirostat_tau,
+                                mirostat_eta: $mirostat_eta,
+                                tfs_z: $tfs_z,
+                                typical_p: $typical_p,
+                                grammar: $grammar,
+                                model_inference: $model_inference,
+                                grammars_previews: $grammars_previews
+                            )
+                        }
+                    case 4:
+                        RagSettingsView(
+                            ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
+                            chunkSize: $chunkSize,
+                            chunkOverlap: $chunkOverlap,
+                            currentModel: $currentModel,
+                            comparisonAlgorithm: $comparisonAlgorithm,
+                            chunkMethod: $chunkMethod,
+                            ragTop: $ragTop
+                        )
+                    case 5:
+                        DocsView(
+                            docsDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name) + "/docs",
+                            ragDir: "documents/" + (self.chat_name.isEmpty ? "tmp_chat" : self.chat_name),
+                            chunkSize: $chunkSize,
+                            chunkOverlap: $chunkOverlap,
+                            currentModel: $currentModel,
+                            comparisonAlgorithm: $comparisonAlgorithm,
+                            chunkMethod: $chunkMethod
+                        )
+                    default:
+                        GroupBox(label: Text("chatSettings.section.other")) {
+                            AdditionalSettingsView(
+                                save_load_state: $save_load_state,
+                                save_as_template_name: $save_as_template_name,
+                                chat_style: $chat_style,
+                                chat_styles: $chat_styles,
+                                get_chat_options_dict: get_chat_options_dict,
+                                refresh_templates: refresh_templates
+                            )
+                        }
                     }
                 }
             }
             .padding([.leading, .trailing], 5)
-#if os(macOS)
+            #if os(macOS)
             .padding(.top, topSafeAreaInset())
             .padding(.bottom, bottomSafeAreaInset())
-#else
+            #else
             .padding(.top, UIApplication.shared.keyWindow?.safeAreaInsets.top)
             .padding(.bottom, UIApplication.shared.keyWindow?.safeAreaInsets.bottom)
-#endif
+            #endif
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("common.done") {
+                    #if os(iOS)
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    #endif
+                }
+            }
         }
     }
 }
