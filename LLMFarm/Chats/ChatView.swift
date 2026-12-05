@@ -132,6 +132,7 @@ struct ChatView: View {
     func reload() async {
         guard let selection = chatSelection else { return }
         aiChatModel.reload_chat(selection)
+        autoUpdateTitleIfNeeded(from: aiChatModel.messages)
     }
 
     func hard_reload_chat() {
@@ -230,6 +231,7 @@ struct ChatView: View {
                 .disabled(chatSelection == nil)
                 .onAppear {
                     scrollProxy = scrollView
+                    autoUpdateTitleIfNeeded(from: aiChatModel.messages)
                     scrollToBottom(with_animation: false)
                 }
             }
