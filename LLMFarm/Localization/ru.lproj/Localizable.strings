@@ -58,6 +58,7 @@ LLMFarm — Русская локализация
 "chatSettings.autoSummary.precision" = "Точность ответа:";
 "chatSettings.advanced.open" = "Продвинутые настройки";
 "chatSettings.advanced.back" = "Назад к основным";
+"chatSettings.advanced.backShort" = "Назад";
 /* --- Заголовок настроек --- */
 "settingsHeader.cancel" = "Отмена";
 "settingsHeader.title.edit" = "Настройки чата";
