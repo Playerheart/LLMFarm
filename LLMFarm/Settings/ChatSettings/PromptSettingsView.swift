@@ -17,6 +17,14 @@ struct PromptSettingsView: View {
     @Binding var auto_chat_template: Bool
     @Binding var model_inference: String
 
+    @State private var showManualFormat: Bool = false
+
+    private func dismissKeyboard() {
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -32,12 +40,34 @@ struct PromptSettingsView: View {
                     Text("promptSettings.section.format")
                     SettingInfoButton(titleKey: "promptSettings.section.format", descriptionKey: "promptSettings.section.format.desc")
                 }) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        TextEditor(text: $prompt_format)
-                            .frame(minHeight: 110)
-                            .font(.system(.body, design: .monospaced))
-                            .disabled(auto_chat_template)
-                            .opacity(auto_chat_template ? 0.5 : 1.0)
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !auto_chat_template || showManualFormat {
+                            TextEditor(text: $prompt_format)
+                                .frame(minHeight: 100)
+                                .font(.system(.footnote, design: .monospaced))
+                                .padding(4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                )
+                        } else {
+                            Button {
+                                withAnimation {
+                                    showManualFormat = true
+                                }
+                            } label: {
+                                HStack {
+                                    Text("Редактировать шаблон вручную")
+                                        .font(.caption)
+                                        .foregroundColor(.accentColor)
+                                    Spacer()
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                        }
 
                         HStack {
                             Text("promptSettings.reversePrompts")
@@ -45,7 +75,7 @@ struct PromptSettingsView: View {
                             Spacer()
                             TextField("<|im_end|>", text: $reverse_prompt)
                                 .textFieldStyle(.roundedBorder)
-                                .frame(maxWidth: 180)
+                                .frame(maxWidth: 160)
                         }
 
                         HStack {
@@ -54,7 +84,7 @@ struct PromptSettingsView: View {
                             Spacer()
                             TextField("<|im_start|>", text: $skip_tokens)
                                 .textFieldStyle(.roundedBorder)
-                                .frame(maxWidth: 180)
+                                .frame(maxWidth: 160)
                         }
                     }
                     .padding(.vertical, 4)
@@ -87,5 +117,9 @@ struct PromptSettingsView: View {
             .padding(.vertical, 4)
         }
         .scrollDismissesKeyboard(.interactively)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            dismissKeyboard()
+        }
     }
 }
