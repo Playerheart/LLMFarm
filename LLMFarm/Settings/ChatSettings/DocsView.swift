@@ -1,241 +1,125 @@
 //
-//  LLMFarm/Settings/ChatSettings/DocsView.swift
+//  LLMFarm/Settings/ChatSettings/PromptSettingsView.swift
 //  LLMFarm
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
-import SimilaritySearchKit
-import SimilaritySearchKitDistilbert
-import SimilaritySearchKitMiniLMAll
-import SimilaritySearchKitMiniLMMultiQA
 
-struct indexUpdatePopoverContent: View {
-    @Binding var importStatus: String
-    var body: some View {
-        VStack {
-            Text(importStatus).padding()
-            ThreeDots()
-        }
-    }
-}
+struct PromptSettingsView: View {
 
-struct DocsView: View {
+    @Binding var prompt_format: String
+    @Binding var warm_prompt: String
+    @Binding var skip_tokens: String
+    @Binding var reverse_prompt: String
+    @Binding var add_bos_token: Bool
+    @Binding var add_eos_token: Bool
+    @Binding var parse_special_tokens: Bool
+    @Binding var auto_chat_template: Bool
+    @Binding var model_inference: String
 
-    public var dir: String
-    @State var searchText: String = ""
-    @State var docsPreviews: [Dictionary<String, String>]
-    @State var docSelection: String?
-    @State private var isImporting: Bool = false
-    @State private var addButtonIcon: String = "plus.app"
-    @State private var isIndexUpdatePopoverPresented: Bool = false
-    @State private var importStatus = ""
+    @State private var showManualFormat: Bool = false
 
-    var ragUrl: URL
-    @State var ragDir: String
-    @Binding private var chunkSize: Int
-    @Binding private var chunkOverlap: Int
-    @Binding private var currentModel: EmbeddingModelType
-    @Binding private var comparisonAlgorithm: SimilarityMetricType
-    @Binding private var chunkMethod: TextSplitterType
-
-    var targetExts = [".pdf", ".txt", ".md", ".log", ".csv", ".json", ".swift", ".py", ".yml", ".yaml"]
-
-    init(docsDir: String,
-         ragDir: String,
-         chunkSize: Binding<Int>,
-         chunkOverlap: Binding<Int>,
-         currentModel: Binding<EmbeddingModelType>,
-         comparisonAlgorithm: Binding<SimilarityMetricType>,
-         chunkMethod: Binding<TextSplitterType>) {
-        self.dir = docsDir
-        self._docsPreviews = State(initialValue: getFileListByExts(dir: dir, exts: targetExts) ?? [])
-        self.ragDir = ragDir
-        self.ragUrl = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent(ragDir) ?? URL(fileURLWithPath: "")
-        self._chunkSize = chunkSize
-        self._chunkOverlap = chunkOverlap
-        self._currentModel = currentModel
-        self._comparisonAlgorithm = comparisonAlgorithm
-        self._chunkMethod = chunkMethod
-    }
-
-    func delete(at offsets: IndexSet) {
-        let fileToDelete = offsets.map { self.docsPreviews[$0] }
-        _ = removeFile(fileToDelete, dest: dir)
-        docsPreviews = getFileListByExts(dir: dir, exts: targetExts) ?? []
-        let fname = fileToDelete.first?["file_name"]
-        Task {
-            await removeFileFromIndex(fileName: fname, ragURL: ragUrl)
-        }
-    }
-
-    func delete(at elem: Dictionary<String, String>) {
-        _ = removeFile([elem], dest: dir)
-        self.docsPreviews.removeAll(where: { $0 == elem })
-        let fname = elem["file_name"]
-        docsPreviews = getFileListByExts(dir: dir, exts: targetExts) ?? []
-        Task {
-            await removeFileFromIndex(fileName: fname, ragURL: ragUrl)
-        }
-    }
-
-    private func delayIconChange() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            addButtonIcon = "plus.app"
-        }
-    }
-
-    /// Импортирует любой текстовый/лог-файл (включая файлы без расширения)
-    /// в песочницу чата, при необходимости добавляя `.txt` для корректной индексации.
-    private func importDocument(from selectedFile: URL) -> URL? {
-        let hasAccess = selectedFile.startAccessingSecurityScopedResource()
-        defer {
-            if hasAccess {
-                selectedFile.stopAccessingSecurityScopedResource()
-            }
-        }
-        guard let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        let destinationDir = documentsPath.appendingPathComponent(dir)
-        try? FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
-
-        var targetName = selectedFile.lastPathComponent
-        let ext = selectedFile.pathExtension.lowercased()
-        if ext.isEmpty || !targetExts.contains("." + ext) {
-            targetName += ".txt"
-        }
-
-        let destinationFile = destinationDir.appendingPathComponent(targetName)
-        do {
-            if FileManager.default.fileExists(atPath: destinationFile.path) {
-                try FileManager.default.removeItem(at: destinationFile)
-            }
-            try FileManager.default.copyItem(at: selectedFile, to: destinationFile)
-            return destinationFile
-        } catch {
-            print("DocsView import error: \(error.localizedDescription)")
-            return nil
-        }
+    private func dismissKeyboard() {
+        #if os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
     }
 
     var body: some View {
-        GroupBox(label: Text("docs.section.title")) {
-            HStack {
-                Spacer()
-                Button {
-                    isImporting.toggle()
-                } label: {
-                    Image(systemName: addButtonIcon)
-                        .font(.title2)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                GroupBox(label: HStack {
+                    Text("promptSettings.autoTemplate.title")
+                    SettingInfoButton(titleKey: "promptSettings.autoTemplate.title", descriptionKey: "promptSettings.autoTemplate.desc")
+                }) {
+                    Toggle("promptSettings.autoTemplate.toggle", isOn: $auto_chat_template)
+                        .padding(.vertical, 4)
                 }
-                .buttonStyle(.borderless)
-                .frame(alignment: .trailing)
-                .padding([.top, .trailing])
-                .fileImporter(
-                    isPresented: $isImporting,
-                    allowedContentTypes: [.item],
-                    allowsMultipleSelection: false
-                ) { result in
-                    Task {
-                        do {
-                            guard let selectedFile: URL = try result.get().first else { return }
-                            isIndexUpdatePopoverPresented = true
-                            importStatus = String(
-                                format: NSLocalizedString("docs.import.copying", comment: ""),
-                                selectedFile.lastPathComponent
-                            )
 
-                            guard let localSandboxURL = importDocument(from: selectedFile) else {
-                                isIndexUpdatePopoverPresented = false
-                                return
-                            }
-
-                            addButtonIcon = "checkmark"
-                            delayIconChange()
-                            importStatus = String(
-                                format: NSLocalizedString("docs.import.addingToIndex", comment: ""),
-                                localSandboxURL.lastPathComponent
-                            )
-                            docsPreviews = getFileListByExts(dir: dir, exts: targetExts) ?? []
-                            await addFileToIndex(
-                                fileURL: localSandboxURL,
-                                ragURL: ragUrl,
-                                currentModel: currentModel,
-                                comparisonAlgorithm: comparisonAlgorithm,
-                                chunkMethod: chunkMethod,
-                                customChunkSize: chunkSize,
-                                customChunkOverlap: chunkOverlap
-                            )
-                            importStatus = String(
-                                format: NSLocalizedString("docs.import.done", comment: ""),
-                                localSandboxURL.lastPathComponent
-                            )
-                            isIndexUpdatePopoverPresented = false
-                        } catch {
-                            isIndexUpdatePopoverPresented = false
-                            print("Unable to read file contents: \(error.localizedDescription)")
-                        }
-                    }
-                }
-            }
-            VStack {
-                List(selection: $docSelection) {
-                    ForEach(docsPreviews, id: \.self) { model in
-                        ModelInfoItem(
-                            modelIcon: model["icon"] ?? "doc.text",
-                            file_name: model["file_name"] ?? "",
-                            orig_file_name: model["file_name"] ?? "",
-                            description: model["description"] ?? ""
-                        )
-                        .contextMenu {
+                GroupBox(label: HStack {
+                    Text("promptSettings.section.format")
+                    SettingInfoButton(titleKey: "promptSettings.section.format", descriptionKey: "promptSettings.section.format.desc")
+                }) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !auto_chat_template || showManualFormat {
+                            TextEditor(text: $prompt_format)
+                                .frame(minHeight: 100)
+                                .font(.system(.footnote, design: .monospaced))
+                                .padding(4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                                )
+                        } else {
                             Button {
-                                delete(at: model)
+                                withAnimation {
+                                    showManualFormat = true
+                                }
                             } label: {
-                                Text("docs.contextMenu.delete")
+                                HStack {
+                                    Text("Редактировать шаблон вручную")
+                                        .font(.caption)
+                                        .foregroundColor(.accentColor)
+                                    Spacer()
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                        }
+
+                        HStack {
+                            Text("promptSettings.reversePrompts")
+                            SettingInfoButton(titleKey: "promptSettings.reversePrompts", descriptionKey: "promptSettings.reversePrompts.desc")
+                            Spacer()
+                            TextField("<|im_end|>", text: $reverse_prompt)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(maxWidth: 160)
+                        }
+
+                        HStack {
+                            Text("promptSettings.skipTokens")
+                            SettingInfoButton(titleKey: "promptSettings.skipTokens", descriptionKey: "promptSettings.skipTokens.desc")
+                            Spacer()
+                            TextField("<|im_start|>", text: $skip_tokens)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(maxWidth: 160)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                GroupBox(label: Text("promptSettings.section.options")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(isOn: $add_bos_token) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.bos")
+                                SettingInfoButton(titleKey: "promptSettings.bos", descriptionKey: "promptSettings.bos.desc")
+                            }
+                        }
+                        Toggle(isOn: $add_eos_token) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.eos")
+                                SettingInfoButton(titleKey: "promptSettings.eos", descriptionKey: "promptSettings.eos.desc")
+                            }
+                        }
+                        Toggle(isOn: $parse_special_tokens) {
+                            HStack(spacing: 6) {
+                                Text("promptSettings.parseSpecial")
+                                SettingInfoButton(titleKey: "promptSettings.parseSpecial", descriptionKey: "promptSettings.parseSpecial.desc")
                             }
                         }
                     }
-                    .onDelete(perform: delete)
-                    .listRowBackground(Color.gray.opacity(0))
-                }
-                .scrollContentBackground(.hidden)
-                .onAppear {
-                    docsPreviews = getFileListByExts(dir: dir, exts: targetExts) ?? []
-                }
-                #if os(macOS)
-                .listStyle(.sidebar)
-                #else
-                .listStyle(InsetListStyle())
-                #endif
-
-                if docsPreviews.isEmpty {
-                    VStack(spacing: 8) {
-                        Button {
-                            isImporting.toggle()
-                        } label: {
-                            Image(systemName: "plus.square.dashed")
-                                .foregroundColor(.secondary)
-                                .font(.system(size: 40))
-                        }
-                        .buttonStyle(.borderless)
-                        .controlSize(.large)
-                        Text("docs.empty.addFile")
-                            .font(.title3)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .opacity(0.5)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 4)
                 }
             }
-            .frame(maxHeight: .infinity)
+            .padding(.vertical, 4)
         }
-        .sheet(isPresented: $isIndexUpdatePopoverPresented) {
-            indexUpdatePopoverContent(importStatus: $importStatus)
-                .presentationDetents([.height(200)])
-        }
-        .onChange(of: dir) { newDir in
-            docsPreviews = getFileListByExts(dir: newDir, exts: targetExts) ?? []
+        .scrollDismissesKeyboard(.interactively)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            dismissKeyboard()
         }
     }
 }
