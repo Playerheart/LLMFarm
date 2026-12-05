@@ -91,7 +91,11 @@ struct ChatSettingsView: View {
     @State private var chunkMethod: TextSplitterType = .recursive
 
     @State private var tabIndex = 0
-    var hardware_arch = Get_Machine_Hardware_Name()
+    #if arch(x86_64)
+    var hardware_arch = "x86_64"
+    #else
+    var hardware_arch = "arm64"
+    #endif
     @Binding var after_chat_edit: () -> Void
     private var chat_name: String = ""
 
