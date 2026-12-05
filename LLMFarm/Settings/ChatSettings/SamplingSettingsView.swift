@@ -1,3 +1,8 @@
+//
+//  LLMFarm/Settings/ChatSettings/SamplingSettingsView.swift
+//  LLMFarm
+//
+
 import SwiftUI
 
 struct SamplingSettingsView: View {
@@ -23,11 +28,12 @@ struct SamplingSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("chatSettings.sampling.method")
+                    Text("sampling.mode")
+                    SettingInfoButton(titleKey: "sampling.mode", descriptionKey: "sampling.mode.desc")
                     Spacer()
-                    Picker("Sampling", selection: $model_sampling) {
+                    Picker("", selection: $model_sampling) {
                         ForEach(model_samplings, id: \.self) { method in
-                            Text(method).tag(method)
+                            Text(LocalizedStringKey("sampling.mode." + method)).tag(method)
                         }
                     }
                     .onChange(of: model_sampling) { newValue in
@@ -40,7 +46,7 @@ struct SamplingSettingsView: View {
                         case "mirostat_v2":
                             mirostat = 2
                         default:
-                            if model_temp == 0 { model_temp = 0.7 }
+                            if model_temp == 0 { model_temp = 0.45 }
                             mirostat = 0
                         }
                     }
@@ -48,57 +54,84 @@ struct SamplingSettingsView: View {
 
                 if model_sampling == "temperature" {
                     HStack {
-                        Text("Temperature: \(String(format: "%.2f", model_temp))")
+                        Text("sampling.temp")
+                        SettingInfoButton(titleKey: "sampling.temp", descriptionKey: "sampling.temp.desc")
+                        Text(String(format: "%.2f", model_temp))
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
                         Slider(value: $model_temp, in: 0.0...2.0, step: 0.05)
                     }
 
                     HStack {
-                        Text("Top-K")
+                        Text("sampling.topK")
+                        SettingInfoButton(titleKey: "sampling.topK", descriptionKey: "sampling.topK.desc")
                         Spacer()
-                        TextField("40", value: $model_top_k, formatter: NumberFormatter())
+                        TextField("30", value: $model_top_k, formatter: NumberFormatter())
+                            .keyboardType(.numberPad)
                             .frame(width: 70)
                             .multilineTextAlignment(.trailing)
                             .textFieldStyle(.roundedBorder)
                     }
 
                     HStack {
-                        Text("Top-P: \(String(format: "%.2f", model_top_p))")
+                        Text("sampling.topP")
+                        SettingInfoButton(titleKey: "sampling.topP", descriptionKey: "sampling.topP.desc")
+                        Text(String(format: "%.2f", model_top_p))
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
                         Slider(value: $model_top_p, in: 0.0...1.0, step: 0.01)
                     }
 
                     HStack {
-                        Text("Min-P: \(String(format: "%.2f", model_min_p))")
+                        Text("sampling.minP")
+                        SettingInfoButton(titleKey: "sampling.minP", descriptionKey: "sampling.minP.desc")
+                        Text(String(format: "%.2f", model_min_p))
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
                         Slider(value: $model_min_p, in: 0.0...0.5, step: 0.01)
                     }
                 } else if model_sampling == "mirostat" || model_sampling == "mirostat_v2" {
                     HStack {
-                        Text("Mirostat Tau: \(String(format: "%.1f", mirostat_tau))")
+                        Text("sampling.mirostatTau")
+                        SettingInfoButton(titleKey: "sampling.mirostatTau", descriptionKey: "sampling.mirostatTau.desc")
+                        Text(String(format: "%.1f", mirostat_tau))
+                            .monospacedDigit()
                         Slider(value: $mirostat_tau, in: 0.0...10.0, step: 0.5)
                     }
                     HStack {
-                        Text("Mirostat Eta: \(String(format: "%.2f", mirostat_eta))")
+                        Text("sampling.mirostatEta")
+                        SettingInfoButton(titleKey: "sampling.mirostatEta", descriptionKey: "sampling.mirostatEta.desc")
+                        Text(String(format: "%.2f", mirostat_eta))
+                            .monospacedDigit()
                         Slider(value: $mirostat_eta, in: 0.01...1.0, step: 0.01)
                     }
                 }
 
                 HStack {
-                    Text("Repeat Penalty: \(String(format: "%.2f", model_repeat_penalty))")
-                    Slider(value: $model_repeat_penalty, in: 1.0...1.5, step: 0.05)
+                    Text("sampling.repeatPenalty")
+                    SettingInfoButton(titleKey: "sampling.repeatPenalty", descriptionKey: "sampling.repeatPenalty.desc")
+                    Text(String(format: "%.2f", model_repeat_penalty))
+                        .monospacedDigit()
+                        .foregroundColor(.secondary)
+                    Slider(value: $model_repeat_penalty, in: 1.0...1.5, step: 0.02)
                 }
 
                 HStack {
-                    Text("Repeat Last N")
+                    Text("sampling.repeatLastN")
+                    SettingInfoButton(titleKey: "sampling.repeatLastN", descriptionKey: "sampling.repeatLastN.desc")
                     Spacer()
                     TextField("64", value: $model_repeat_last_n, formatter: NumberFormatter())
+                        .keyboardType(.numberPad)
                         .frame(width: 70)
                         .multilineTextAlignment(.trailing)
                         .textFieldStyle(.roundedBorder)
                 }
 
                 HStack {
-                    Text("Grammar")
+                    Text("sampling.grammar")
+                    SettingInfoButton(titleKey: "sampling.grammar", descriptionKey: "sampling.grammar.desc")
                     Spacer()
-                    Picker("Grammar", selection: $grammar) {
+                    Picker("", selection: $grammar) {
                         ForEach(grammars_previews, id: \.self) { g in
                             Text(g).tag(g)
                         }
@@ -107,5 +140,6 @@ struct SamplingSettingsView: View {
             }
             .padding(.vertical, 4)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 }
